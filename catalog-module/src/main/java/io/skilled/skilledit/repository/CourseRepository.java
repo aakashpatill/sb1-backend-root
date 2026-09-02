@@ -1,0 +1,13 @@
+package io.skilled.skilledit.repository;
+
+import io.skilled.skilledit.domain.Course;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+public interface CourseRepository extends JpaRepository<Course, UUID> {
+    boolean existsBySlug(String slug);
+    boolean existsByTitleIgnoreCase(String title);
+    Optional<Course> findBySlug(String slug);
+}
