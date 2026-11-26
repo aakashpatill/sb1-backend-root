@@ -41,10 +41,11 @@ public class CategoryServiceImpl implements CategoryService {
     @Override
     @Transactional
     public void deleteCategory(UUID categoryId){
-        if (!categoryRepository.existsById(categoryId)) {
-            throw new CategoryNotFoundException(categoryId);
-        }
-        categoryRepository.deleteById(categoryId);
+        Category category = categoryRepository.findById(categoryId)
+                .orElseThrow(() -> new CategoryNotFoundException(categoryId));
+        Integer deletedDisplayOrder = category.getDisplayOrder();
+        categoryRepository.delete(category);
+        categoryRepository.shiftDisplayOrderDownAfter(deletedDisplayOrder);
     }
 
     @Override
@@ -54,7 +55,9 @@ public class CategoryServiceImpl implements CategoryService {
                 .orElseThrow(() -> new CategoryNotFoundException(categoryId));
 
         if (requestDto.categoryName() != null &&
-            !requestDto.categoryName().equalsIgnoreCase(existingCategory.getCategoryName())
+            requestDto.categoryName().equalsIgnoreCase(existingCategory.getCategoryName()) &&
+                requestDto.description().equalsIgnoreCase(existingCategory.getDescription()) &&
+                requestDto.active().equals(existingCategory.getActive())
         ){
             throw new DuplicateCategoryNameException(requestDto.categoryName());
         }
@@ -72,6 +75,7 @@ public class CategoryServiceImpl implements CategoryService {
         }
 
         Category category = categoryMapper.toEntity(requestDto);
+        category.setDisplayOrder(categoryRepository.findMaxDisplayOrder() + 1);
         Category savedCategory = categoryRepository.save(category);
         return categoryMapper.toDto(savedCategory);
     }
