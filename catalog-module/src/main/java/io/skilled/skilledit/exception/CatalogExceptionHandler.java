@@ -53,12 +53,12 @@ public class CatalogExceptionHandler {
     }
 
     //4. Fallback for unhandled exceptions in catalog module (500)
-    @ExceptionHandler(Exception.class)
-    public ProblemDetail handleGenericException(Exception ex, HttpServletRequest request){
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
-        problem.setTitle("Internal Server Error");
-        problem.setInstance(URI.create(request.getRequestURI()));
-        problem.setProperty("timestamp", Instant.now());
-        return problem;
-    }
+//    @ExceptionHandler(Exception.class)
+//    public ProblemDetail handleGenericException(Exception ex, HttpServletRequest request){
+//        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
+//        problem.setTitle("Internal Server Error");
+//        problem.setInstance(URI.create(request.getRequestURI()));
+//        problem.setProperty("timestamp", Instant.now());
+//        return problem;
+//    }
 }

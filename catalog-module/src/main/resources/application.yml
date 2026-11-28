@@ -1,0 +1,8 @@
+gcp:
+  project-id: skilledit-dev
+  storage:
+    bucket-name: skilledit-thumbnails-dev
+    credentials-location: file:/Users/saiprasadchandrakantkulkarni/Desktop/my_projects/course-storage-key.json
+    signed-url-duration-minutes: 15
+    thumbnail-prefix: thumbnails/
+    read-url-duration-minutes: 60

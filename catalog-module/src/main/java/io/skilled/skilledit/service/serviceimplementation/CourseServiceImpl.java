@@ -12,6 +12,7 @@ import io.skilled.skilledit.mapper.CourseMapper;
 import io.skilled.skilledit.repository.CategoryRepository;
 import io.skilled.skilledit.repository.CourseRepository;
 import io.skilled.skilledit.service.serviceinterface.CourseService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +21,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+@Slf4j
 @Service
 public class CourseServiceImpl implements CourseService {
 
@@ -29,21 +31,25 @@ public class CourseServiceImpl implements CourseService {
     private final CourseRepository courseRepository;
     private final CategoryRepository categoryRepository;
     private final CourseMapper courseMapper;
+    private final StorageServiceImpl storageService;
 
     public CourseServiceImpl(
             CourseRepository courseRepository,
             CategoryRepository categoryRepository,
-            CourseMapper courseMapper
+            CourseMapper courseMapper, StorageServiceImpl storageService
     ){
         this.courseRepository = courseRepository;
         this.categoryRepository = categoryRepository;
         this.courseMapper = courseMapper;
+        this.storageService = storageService;
     }
 
 
     @Override
     @Transactional
     public CourseResponseDto createCourse(CreateCourseRequestDto requestDto, UUID teacherId) {
+
+
 
         //1. Verify title uniqueness
         if (courseRepository.existsByTitleIgnoreCase(requestDto.title())){
@@ -54,15 +60,24 @@ public class CourseServiceImpl implements CourseService {
         Category category = categoryRepository.findById(requestDto.categoryId())
                 .orElseThrow(() -> new CategoryNotFoundException(requestDto.categoryId()));
 
+        String normalisedThumbnailPath = requestDto.thumbnailUrl() != null
+                ? requestDto.thumbnailUrl().trim()
+                : null;
+        log.info("{}test", normalisedThumbnailPath);
+        storageService.validateThumbnailExits(normalisedThumbnailPath);
         // 3. Map Dto to entity
         Course course = courseMapper.toEntity(requestDto);
+        course.setThumbnailUrl(normalisedThumbnailPath);
         course.setTeacherId(teacherId);
         course.setCategory(category);
         course.setStatus(CourseStatus.DRAFT);
         course.setSlug(generateUniqueSlug(requestDto.title()));
+        course.setTotalSections(0);
 
         // 4. Save & Map to response
         Course savedCourse = courseRepository.save(course);
+
+        log.info("Created draft course '{}' (ID: {} with thumbnail: {}", savedCourse.getTitle(), savedCourse.getCourseId(), savedCourse.getThumbnailUrl());
         return courseMapper.toDto(savedCourse);
     }
 
