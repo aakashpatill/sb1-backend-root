@@ -13,6 +13,7 @@ import java.util.List;
 public interface CategoryMapper {
 
     @Mapping(target = "categoryId", ignore = true)
+    @Mapping(target = "displayOrder", ignore = true)
     @Mapping(target = "active", defaultValue = "true")
     Category toEntity(CreateCategoryRequestDto requestDto);
 
