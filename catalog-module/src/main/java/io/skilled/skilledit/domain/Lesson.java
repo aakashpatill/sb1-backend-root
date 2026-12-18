@@ -56,6 +56,12 @@ import java.util.UUID;
         @Column(name = "raw_video_gcs_uri", columnDefinition = "TEXT")
         private String rawVideoGcsUri;
 
+        @Column(name = "raw_video_size_bytes")
+        private Long rawVideoSizeBytes;
+
+        @Column(name = "raw_video_content_type", length = 100)
+        private String rawVideoContentType;
+
         @Column(name = "hls_manifest_url", columnDefinition = "TEXT")
         private String hlsManifestUrl;
 
@@ -66,7 +72,7 @@ import java.util.UUID;
         @Column(name = "created_at", updatable = false)
         private Instant createdAt;
 
-        @Column(name = "updated_at", updatable = false)
+        @Column(name = "updated_at")
         private Instant updatedAt;
 
         @OneToMany(mappedBy = "lesson", cascade = CascadeType.ALL, orphanRemoval = true)

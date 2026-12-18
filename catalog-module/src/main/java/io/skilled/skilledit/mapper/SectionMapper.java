@@ -1,7 +1,9 @@
 package io.skilled.skilledit.mapper;
 
+import io.skilled.skilledit.domain.Lesson;
 import io.skilled.skilledit.domain.Section;
 import io.skilled.skilledit.dto.request.CreateSectionRequestDto;
+import io.skilled.skilledit.dto.response.LessonSummaryDto;
 import io.skilled.skilledit.dto.response.SectionResponseDto;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -23,4 +25,6 @@ public interface SectionMapper {
     SectionResponseDto toDto(Section section);
 
     List<SectionResponseDto> toDtoList(List<Section> sections);
+
+    LessonSummaryDto toLessonDto(Lesson lesson);
 }

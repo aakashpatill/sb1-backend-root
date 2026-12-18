@@ -5,6 +5,7 @@ import io.skilled.skilledit.domain.Section;
 import io.skilled.skilledit.dto.request.CreateSectionRequestDto;
 import io.skilled.skilledit.dto.response.SectionResponseDto;
 import io.skilled.skilledit.exception.CourseNotFoundException;
+import io.skilled.skilledit.exception.DuplicateSectionTitleException;
 import io.skilled.skilledit.exception.SectionNotFoundException;
 import io.skilled.skilledit.mapper.SectionMapper;
 import io.skilled.skilledit.repository.CourseRepository;
@@ -32,17 +33,19 @@ public class SectionServiceImpl implements SectionService {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new CourseNotFoundException(courseId));
 
+        if(sectionRepository.existsByCourseCourseIdAndTitleIgnoreCase(courseId, requestDto.title().trim())) {
+            throw new DuplicateSectionTitleException(requestDto.title());
+        }
         // 2. Map and calculate Next display order
         Section section = sectionMapper.toEntity(requestDto);
         int nextOrder = course.getSections().size() + 1;
         section.setDisplayOrder(nextOrder);
 
-        // 3. Add to Aggregate Root (Handles bidirectional linking + updates totalSections)
         course.addSection(section);
 
-        // 4. Save Parent (Cascades to Section)
-        courseRepository.save(course);
-        return sectionMapper.toDto(section);
+        Section saved = sectionRepository.save(section);
+
+        return sectionMapper.toDto(saved);
     }
 
     @Override

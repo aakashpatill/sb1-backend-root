@@ -8,4 +8,6 @@ import java.util.UUID;
 
 public interface LessonRepository extends JpaRepository<Lesson, UUID> {
     List<Lesson> findBySectionSectionIdOrderByDisplayOrderAsc(UUID sectionId);
+
+    boolean existsByRawVideoGcsUri(String rawVideoGcsUri);
 }

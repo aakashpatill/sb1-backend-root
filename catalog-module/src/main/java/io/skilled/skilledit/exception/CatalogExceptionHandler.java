@@ -17,9 +17,9 @@ public class CatalogExceptionHandler {
 
     // 1. Handles Resource not found (404)
     @ExceptionHandler(ResourceNotFoundException.class)
-    public ProblemDetail handleCategoryNotFound(CategoryNotFoundException ex, HttpServletRequest request){
+    public ProblemDetail handleCategoryNotFound(ResourceNotFoundException ex, HttpServletRequest request){
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
-        problem.setTitle("Category Not Found");
+        problem.setTitle("Resource Not Found");
         problem.setInstance(URI.create(request.getRequestURI()));
         problem.setProperty("timestamp", Instant.now());
         return problem;
@@ -27,10 +27,10 @@ public class CatalogExceptionHandler {
 
     //2. Handles unique Constraint / Business Conflict (409)
     @ExceptionHandler(ResourceConflictException.class)
-    public ProblemDetail handleDuplicateCategoryName(DuplicateCategoryNameException ex, HttpServletRequest request){
+    public ProblemDetail handleDuplicateCategoryName(ResourceConflictException ex, HttpServletRequest request){
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setInstance(URI.create((request.getRequestURI())));
-        problem.setTitle("Category Name Conflict");
+        problem.setTitle("Resource Conflict edited");
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -52,7 +52,38 @@ public class CatalogExceptionHandler {
         return problem;
     }
 
-    //4. Fallback for unhandled exceptions in catalog module (500)
+    //4. Video larger than the allowed maximum (413)
+    @ExceptionHandler(VideoTooLargeException.class)
+    public ProblemDetail handleVideoTooLarge(VideoTooLargeException ex, HttpServletRequest request){
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, ex.getMessage());
+        problem.setTitle("Video Too Large");
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("timestamp", Instant.now());
+        problem.setProperty("maxSizeBytes", ex.getMaxSizeBytes());
+        return problem;
+    }
+
+    //5. Video content type not allowed or mismatched (415)
+    @ExceptionHandler(UnsupportedVideoTypeException.class)
+    public ProblemDetail handleUnsupportedVideoType(UnsupportedVideoTypeException ex, HttpServletRequest request){
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ex.getMessage());
+        problem.setTitle("Unsupported Media Type");
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
+    //6. Bad input that passed DTO validation, or video not uploaded yet (400)
+    @ExceptionHandler({VideoNotUploadedException.class, IllegalArgumentException.class})
+    public ProblemDetail handleBadRequest(RuntimeException ex, HttpServletRequest request){
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Bad Request");
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
+    //7. Fallback for unhandled exceptions in catalog module (500)
 //    @ExceptionHandler(Exception.class)
 //    public ProblemDetail handleGenericException(Exception ex, HttpServletRequest request){
 //        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
