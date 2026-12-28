@@ -2,9 +2,9 @@ gcp:
   project-id: skilledit-dev
   storage:
     bucket-name: skilledit-thumbnails-dev
+    video-bucket-name: skilledit-raw-videos-dev
     credentials-location: file:/Users/akash/Projects/course-storage-key.json
     signed-url-duration-minutes: 15
     thumbnail-prefix: thumbnails/
     read-url-duration-minutes: 60
-    video-prefix: raw-videos/
     max-video-size-bytes: 1073741824

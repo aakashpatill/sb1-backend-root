@@ -19,6 +19,7 @@ import java.net.URL;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -30,6 +31,10 @@ public class VideoStorageServiceImpl implements VideoStorageService {
             "video/webm", ".webm",
             "video/quicktime", ".mov"
     );
+
+    // Object paths are "{courseId}/{sectionId}/{uuid}{ext}" at the root of the video bucket.
+    private static final Pattern VIDEO_OBJECT_PATH = Pattern.compile(
+            "[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}\\.(mp4|webm|mov)");
 
     private final Storage storage;
     private final GcpStorageProperties gcpStorageProperties;
@@ -74,13 +79,13 @@ public class VideoStorageServiceImpl implements VideoStorageService {
 
     @Override
     public String videoUploadPrefix(UUID courseId, UUID sectionId) {
-        return gcpStorageProperties.getStorage().getVideoPrefix() + courseId + "/" + sectionId + "/";
+        return courseId + "/" + sectionId + "/";
     }
 
     @Override
     public Blob getUploadedVideo(String objectPath) {
         requireVideoPath(objectPath);
-        return storage.get(BlobId.of(bucketName(), objectPath));
+        return storage.get(BlobId.of(videoBucketName(), objectPath));
     }
 
     @Override
@@ -89,7 +94,7 @@ public class VideoStorageServiceImpl implements VideoStorageService {
             return;
         }
         try {
-            boolean deleted = storage.delete(BlobId.of(bucketName(), objectPath));
+            boolean deleted = storage.delete(BlobId.of(videoBucketName(), objectPath));
             log.info("Delete video object {}: {}", objectPath, deleted ? "deleted" : "not found");
         } catch (StorageException ex) {
             log.warn("Failed to delete video object {}", objectPath, ex);
@@ -114,7 +119,7 @@ public class VideoStorageServiceImpl implements VideoStorageService {
 
     private URL signResumableUploadUrl(String objectPath, String contentType,
                                        Map<String, String> extHeaders, long durationMinutes) {
-        BlobInfo blobInfo = BlobInfo.newBuilder(bucketName(), objectPath)
+        BlobInfo blobInfo = BlobInfo.newBuilder(videoBucketName(), objectPath)
                 .setContentType(contentType)
                 .build();
         return storage.signUrl(
@@ -127,8 +132,7 @@ public class VideoStorageServiceImpl implements VideoStorageService {
     }
 
     private void requireVideoPath(String objectPath) {
-        String prefix = gcpStorageProperties.getStorage().getVideoPrefix();
-        if (objectPath == null || !objectPath.startsWith(prefix)) {
+        if (objectPath == null || !VIDEO_OBJECT_PATH.matcher(objectPath).matches()) {
             throw new IllegalArgumentException("Invalid video path format: " + objectPath);
         }
     }
@@ -143,7 +147,7 @@ public class VideoStorageServiceImpl implements VideoStorageService {
         return ALLOWED_VIDEO_TYPES.get(contentType);
     }
 
-    private String bucketName() {
-        return gcpStorageProperties.getStorage().getBucketName();
+    private String videoBucketName() {
+        return gcpStorageProperties.getStorage().getVideoBucketName();
     }
 }
