@@ -11,6 +11,6 @@ public record SectionResponseDto(
         Integer displayOrder,
         Instant createdAt,
         Instant updatedAt,
-        List<?> lessons // will populate when we build lesson DTOs
+        List<LessonSummaryDto> lessons
 ) {
 }

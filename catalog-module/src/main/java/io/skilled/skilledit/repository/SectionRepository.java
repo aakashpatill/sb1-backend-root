@@ -8,4 +8,5 @@ import java.util.UUID;
 
 public interface SectionRepository extends JpaRepository<Section, UUID> {
     List<Section> findByCourseCourseIdOrderByDisplayOrderAsc(UUID courseId);
+    boolean existsByCourseCourseIdAndTitleIgnoreCase(UUID courseId, String title);
 }

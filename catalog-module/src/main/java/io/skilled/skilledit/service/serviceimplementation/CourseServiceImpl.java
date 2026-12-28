@@ -12,6 +12,7 @@ import io.skilled.skilledit.mapper.CourseMapper;
 import io.skilled.skilledit.repository.CategoryRepository;
 import io.skilled.skilledit.repository.CourseRepository;
 import io.skilled.skilledit.service.serviceinterface.CourseService;
+import io.skilled.skilledit.service.serviceinterface.StorageService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,12 +32,12 @@ public class CourseServiceImpl implements CourseService {
     private final CourseRepository courseRepository;
     private final CategoryRepository categoryRepository;
     private final CourseMapper courseMapper;
-    private final StorageServiceImpl storageService;
+    private final StorageService storageService;
 
     public CourseServiceImpl(
             CourseRepository courseRepository,
             CategoryRepository categoryRepository,
-            CourseMapper courseMapper, StorageServiceImpl storageService
+            CourseMapper courseMapper, StorageService storageService
     ){
         this.courseRepository = courseRepository;
         this.categoryRepository = categoryRepository;

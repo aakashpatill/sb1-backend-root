@@ -29,6 +29,9 @@ public class GcpStorageProperties {
         @NotBlank(message = "gcp.storage.bucket-name must be configured")
         private String bucketName;
 
+        @NotBlank(message = "gcp.storage.video-bucket-name")
+        private String videoBucketName;
+
         @NotNull(message = "gcp.storage.credentials-location must be configured")
         private Resource credentialsLocation;
 
@@ -40,5 +43,11 @@ public class GcpStorageProperties {
 
         @Min(value = 1, message = "Read Url duration must be atleast 1 minute")
         private long readUrlDurationMinutes = 60;
+
+        @Min(value = 1, message = "Max video size must be positive")
+        private long maxVideoSizeBytes = 1_073_741_824L; // 1 GB
+
+//        @Min(value = 1, message = "Video upload url duration must be at least 1 minute")
+//        private long videoUploadUrlDurationMinutes = 60; // not needed in this case
     }
 }
