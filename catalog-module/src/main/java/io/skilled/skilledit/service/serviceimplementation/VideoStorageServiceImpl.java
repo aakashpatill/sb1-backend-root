@@ -89,6 +89,12 @@ public class VideoStorageServiceImpl implements VideoStorageService {
     }
 
     @Override
+    public String toGcsUri(String objectPath) {
+        requireVideoPath(objectPath);
+        return "gs://" + videoBucketName() + "/" + objectPath;
+    }
+
+    @Override
     public void deleteVideo(String objectPath) {
         if (objectPath == null || objectPath.isBlank()) {
             return;

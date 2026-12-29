@@ -10,6 +10,8 @@ public record LessonSummaryDto(
         String title,
         LessonType lessonType,
         Integer displayOrder,
-        VideoStatus videoStatus
+        VideoStatus videoStatus,
+        Integer durationSeconds,
+        String transcodeErrorMessage
 ) {
 }

@@ -32,6 +32,9 @@ public class GcpStorageProperties {
         @NotBlank(message = "gcp.storage.video-bucket-name")
         private String videoBucketName;
 
+        @NotBlank(message = "gcp.storage.hls-bucket-name must be configured")
+        private String hlsBucketName;
+
         @NotNull(message = "gcp.storage.credentials-location must be configured")
         private Resource credentialsLocation;
 

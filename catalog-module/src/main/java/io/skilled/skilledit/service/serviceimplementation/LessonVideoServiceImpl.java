@@ -18,8 +18,10 @@ import io.skilled.skilledit.repository.LessonRepository;
 import io.skilled.skilledit.repository.SectionRepository;
 import io.skilled.skilledit.service.serviceinterface.LessonVideoService;
 import io.skilled.skilledit.service.serviceinterface.VideoStorageService;
+import io.skilled.skilledit.transcode.VideoLessonCreatedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +35,7 @@ public class LessonVideoServiceImpl implements LessonVideoService {
     private final LessonRepository lessonRepository;
     private final SectionRepository sectionRepository;
     private final VideoStorageService videoStorageService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -85,13 +88,18 @@ public class LessonVideoServiceImpl implements LessonVideoService {
                 .title(dto.title().trim())
                 .lessonType(LessonType.VIDEO)
                 .displayOrder(section.getLessons().size() + 1)
-                .videoStatus(VideoStatus.UPLOADED)
+                .videoStatus(VideoStatus.PROCESSING)
                 .rawVideoGcsUri(objectPath)
                 .rawVideoSizeBytes(sizeBytes)
                 .rawVideoContentType(contentType)
                 .build();
         section.addLesson(lesson);
         Lesson saved = lessonRepository.save(lesson);
+
+        // Handled AFTER_COMMIT, so the worker only starts once this lesson row exists in the database.
+        UUID courseId = section.getCourse().getCourseId();
+        eventPublisher.publishEvent(new VideoLessonCreatedEvent(
+                courseId, sectionId, saved.getLessonId(), videoStorageService.toGcsUri(objectPath)));
 
         log.info("Created video lesson {} in section {} for object {}", saved.getLessonId(), sectionId, objectPath);
         return new VideoLessonResponse(

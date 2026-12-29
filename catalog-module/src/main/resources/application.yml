@@ -1,10 +1,28 @@
 gcp:
-  project-id: skilledit-dev
+  project-id: ${GCP_PROJECT_ID:skilledit-dev}
   storage:
     bucket-name: skilledit-thumbnails-dev
-    video-bucket-name: skilledit-raw-videos-dev
-    credentials-location: file:/Users/akash/Projects/course-storage-key.json
+    video-bucket-name: ${RAW_VIDEO_BUCKET:skilledit-raw-videos-dev}
+    hls-bucket-name: ${HLS_VIDEO_BUCKET:skilledit-hls-videos-dev}
+    credentials-location: ${GCP_CREDENTIALS_LOCATION:file:/Users/saiprasadchandrakantkulkarni/Desktop/my_projects/course-storage-key.json}
     signed-url-duration-minutes: 15
     thumbnail-prefix: thumbnails/
     read-url-duration-minutes: 60
     max-video-size-bytes: 1073741824
+
+transcoder:
+  # local-docker: run skilledit-worker as a detached Docker container on this machine
+  launcher: ${TRANSCODER_LAUNCHER:local-docker}
+  # Pull subscription on video-transcode-events-dev (DLQ: video-transcode-events-dlq-dev)
+  status-subscription: ${TRANSCODER_STATUS_SUBSCRIPTION:core-be-transcode-status-sub-dev}
+  pubsub:
+    # Set to false in tests so no gRPC connection to GCP is opened
+    enabled: ${TRANSCODER_PUBSUB_ENABLED:true}
+  local:
+    image: ${TRANSCODER_LOCAL_IMAGE:skilledit-worker:local}
+    # Host path of the service account key, mounted read-only into the worker container
+    gcp-key-path: ${TRANSCODER_LOCAL_GCP_KEY_PATH:/Users/saiprasadchandrakantkulkarni/Desktop/my_projects/course-storage-key.json}
+    # Use an absolute path (e.g. /usr/local/bin/docker) if the IDE's PATH has no docker
+    docker-binary: ${TRANSCODER_DOCKER_BINARY:docker}
+    upload-concurrency: 4
+    launch-timeout-seconds: 30

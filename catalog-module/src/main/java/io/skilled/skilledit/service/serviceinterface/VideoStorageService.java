@@ -15,6 +15,9 @@ public interface VideoStorageService {
     /** Returns the uploaded object, or null if it does not exist. */
     Blob getUploadedVideo(String objectPath);
 
+    /** Full URI of an object in the raw video bucket: gs://{bucket}/{objectPath}. */
+    String toGcsUri(String objectPath);
+
     /** Deletes the object if present. Never throws. */
     void deleteVideo(String objectPath);
 

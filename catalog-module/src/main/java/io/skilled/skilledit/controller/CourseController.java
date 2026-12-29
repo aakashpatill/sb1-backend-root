@@ -17,6 +17,8 @@ import java.util.UUID;
 @RequestMapping("/api/v1/courses")
 public class CourseController {
 
+    private static final UUID DEFAULT_TEACHER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+
     private final CourseService courseService;
     private final StorageService storageService;
 
@@ -30,12 +32,26 @@ public class CourseController {
             @Valid @RequestBody CreateCourseRequestDto requestDto,
             @RequestHeader(name = "X-Teacher-Id", required = false) UUID teacherId
             ) {
-        // Temporary Mocking for pre-Security phase
-
-        UUID activeTeacherId = (teacherId != null) ? teacherId : UUID.fromString("00000000-0000-0000-0000-000000000001");
-
-        CourseResponseDto response = courseService.createCourse(requestDto, activeTeacherId);
+        CourseResponseDto response = courseService.createCourse(requestDto, resolveTeacherId(teacherId));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /** DRAFT -> PUBLISHED. 409 with a violations list if the course content is not ready. */
+    @PostMapping("/{courseId}/publish")
+    public ResponseEntity<CourseResponseDto> publishCourse(
+            @PathVariable UUID courseId,
+            @RequestHeader(name = "X-Teacher-Id", required = false) UUID teacherId
+    ) {
+        return ResponseEntity.ok(courseService.publishCourse(courseId, resolveTeacherId(teacherId)));
+    }
+
+    /** PUBLISHED -> DRAFT. */
+    @PostMapping("/{courseId}/unpublish")
+    public ResponseEntity<CourseResponseDto> unpublishCourse(
+            @PathVariable UUID courseId,
+            @RequestHeader(name = "X-Teacher-Id", required = false) UUID teacherId
+    ) {
+        return ResponseEntity.ok(courseService.unpublishCourse(courseId, resolveTeacherId(teacherId)));
     }
 
     @GetMapping("/{courseId}")
@@ -52,5 +68,10 @@ public class CourseController {
         
         UploadUrlResponse response = storageService.generateThumbnailUploadUrl(fileName, contentType);
         return ResponseEntity.ok(response);
+    }
+
+    // Temporary mocking for the pre-Security phase: fall back to a fixed teacher when no header is sent.
+    private static UUID resolveTeacherId(UUID teacherId) {
+        return teacherId != null ? teacherId : DEFAULT_TEACHER_ID;
     }
 }

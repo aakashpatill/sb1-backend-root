@@ -83,7 +83,28 @@ public class CatalogExceptionHandler {
         return problem;
     }
 
-    //7. Fallback for unhandled exceptions in catalog module (500)
+    //7. Caller does not own the resource (403)
+    @ExceptionHandler(CourseAccessDeniedException.class)
+    public ProblemDetail handleCourseAccessDenied(CourseAccessDeniedException ex, HttpServletRequest request){
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        problem.setTitle("Forbidden");
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
+    //8. Course content does not meet the publish rules (409)
+    @ExceptionHandler(CoursePublishValidationException.class)
+    public ProblemDetail handleCoursePublishValidation(CoursePublishValidationException ex, HttpServletRequest request){
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Course Not Ready To Publish");
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("timestamp", Instant.now());
+        problem.setProperty("violations", ex.getViolations());
+        return problem;
+    }
+
+    //9. Fallback for unhandled exceptions in catalog module (500)
 //    @ExceptionHandler(Exception.class)
 //    public ProblemDetail handleGenericException(Exception ex, HttpServletRequest request){
 //        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");

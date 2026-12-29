@@ -19,6 +19,9 @@ import java.util.UUID;
     @Builder
     public class Lesson {
 
+        /** Column length of transcode_error_message. */
+        public static final int MAX_ERROR_MESSAGE_LENGTH = 2000;
+
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
         @Column(name = "lesson_id", updatable = false, nullable = false)
@@ -62,12 +65,19 @@ import java.util.UUID;
         @Column(name = "raw_video_content_type", length = 100)
         private String rawVideoContentType;
 
+        /** Object key of master.m3u8 inside the HLS bucket: {courseId}/{sectionId}/{lessonId}/master.m3u8 */
         @Column(name = "hls_manifest_url", columnDefinition = "TEXT")
         private String hlsManifestUrl;
 
         @Enumerated(EnumType.STRING)
         @Column(name = "video_status", length = 50)
         private VideoStatus videoStatus;
+
+        @Column(name = "duration_seconds")
+        private Integer durationSeconds;
+
+        @Column(name = "transcode_error_message", length = MAX_ERROR_MESSAGE_LENGTH)
+        private String transcodeErrorMessage;
 
         @Column(name = "created_at", updatable = false)
         private Instant createdAt;

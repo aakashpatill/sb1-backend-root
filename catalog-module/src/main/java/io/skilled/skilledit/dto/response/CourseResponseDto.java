@@ -18,6 +18,7 @@ public record CourseResponseDto(
         CourseStatus status,
         Integer totalSections,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        Instant publishedAt
 ) {
 }

@@ -1,5 +1,6 @@
 package io.skilled.skilledit.config;
 
+import com.google.auth.oauth2.GoogleCredentials;
 import com.google.auth.oauth2.ServiceAccountCredentials;
 import com.google.cloud.storage.Storage;
 import com.google.cloud.storage.StorageOptions;
@@ -21,8 +22,9 @@ public class GcpStorageConfig {
 
     private final GcpStorageProperties gcpStorageProperties;
 
+    /** Service account credentials shared by every GCP client (Storage, Pub/Sub). */
     @Bean
-    public Storage googleCloudStorage() throws IOException {
+    public GoogleCredentials gcpCredentials() throws IOException {
         Resource keyResource = gcpStorageProperties.getStorage().getCredentialsLocation();
         if (!keyResource.exists()){
             throw new FileNotFoundException(
@@ -32,14 +34,19 @@ public class GcpStorageConfig {
 
         try(InputStream inputStream = keyResource.getInputStream()){
             ServiceAccountCredentials credentials = ServiceAccountCredentials.fromStream(inputStream);
-            log.info("Initialise GCP storage for project '{}' using service account '{}' ", gcpStorageProperties.getProjectId(), credentials);
-
-            return StorageOptions.newBuilder()
-                    .setProjectId(gcpStorageProperties.getProjectId())
-                    .setCredentials(credentials)
-                    .build()
-                    .getService();
+            log.info("Loaded GCP credentials for project '{}' using service account '{}'",
+                    gcpStorageProperties.getProjectId(), credentials.getClientEmail());
+            return credentials;
         }
+    }
+
+    @Bean
+    public Storage googleCloudStorage(GoogleCredentials gcpCredentials) {
+        return StorageOptions.newBuilder()
+                .setProjectId(gcpStorageProperties.getProjectId())
+                .setCredentials(gcpCredentials)
+                .build()
+                .getService();
     }
 
 }

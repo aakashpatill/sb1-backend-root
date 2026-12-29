@@ -12,7 +12,8 @@ public interface LessonVideoService {
     VideoUploadUrlResponse requestUploadUrl(UUID sectionId, VideoUploadUrlRequestDto dto);
 
     /**
-     * Verifies the uploaded object and only then creates the VIDEO lesson (status UPLOADED).
+     * Verifies the uploaded object and only then creates the VIDEO lesson (status PROCESSING).
+     * Transcoding starts after the transaction commits (see TranscodeJobListener).
      * If verification fails, no lesson is created and a rejected object is deleted.
      */
     VideoLessonResponse createVideoLesson(UUID sectionId, CreateVideoLessonRequestDto dto);

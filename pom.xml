@@ -39,7 +39,55 @@
 	<properties>
 		<java.version>21</java.version>
 		<mapstruct.version>1.6.3</mapstruct.version>
+		<!-- Aligns google-cloud-storage (2.68.0) and google-cloud-pubsub with one gRPC/Protobuf set -->
+		<google-cloud-libraries-bom.version>26.82.0</google-cloud-libraries-bom.version>
 	</properties>
+	<dependencyManagement>
+		<dependencies>
+			<!--
+			  libraries-bom (below) decides Google artifacts: google-cloud-*, gRPC, Protobuf.
+			  For the libraries Spring Boot manages itself, the first import wins, so Boot's
+			  versions are imported first. Otherwise libraries-bom would downgrade them:
+			  - Jackson 2 to 2.18.x: breaks Jackson 3, which needs jackson-annotations 2.21
+			  - JUnit to 5.11.x: breaks Boot 4's JUnit 6 test support
+			  - OpenTelemetry to an older 1.x
+			-->
+			<dependency>
+				<groupId>com.fasterxml.jackson</groupId>
+				<artifactId>jackson-bom</artifactId>
+				<version>${jackson-2-bom.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>org.junit</groupId>
+				<artifactId>junit-bom</artifactId>
+				<version>${junit-jupiter.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>io.opentelemetry</groupId>
+				<artifactId>opentelemetry-bom</artifactId>
+				<version>${opentelemetry.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<!-- identity-module needs 2.9.0. Without this, libraries-bom manages it down to 2.7.x in app-runner -->
+			<dependency>
+				<groupId>com.google.api-client</groupId>
+				<artifactId>google-api-client</artifactId>
+				<version>2.9.0</version>
+			</dependency>
+			<dependency>
+				<groupId>com.google.cloud</groupId>
+				<artifactId>libraries-bom</artifactId>
+				<version>${google-cloud-libraries-bom.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 	<dependencies>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -81,7 +129,10 @@
 		<dependency>
 			<groupId>com.google.cloud</groupId>
 			<artifactId>google-cloud-storage</artifactId>
-			<version>2.68.0</version>
+		</dependency>
+		<dependency>
+			<groupId>com.google.cloud</groupId>
+			<artifactId>google-cloud-pubsub</artifactId>
 		</dependency>
 
 		<dependency>

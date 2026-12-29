@@ -5,7 +5,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest
+// No live Pub/Sub gRPC connection in tests
+@SpringBootTest(properties = "transcoder.pubsub.enabled=false")
 class SkilleditApplicationTests {
 
 	@Test
