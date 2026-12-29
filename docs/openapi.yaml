@@ -1,0 +1,1425 @@
+openapi: 3.1.0
+info:
+  description: |-
+    Backend API for creating and publishing courses on Skilledit.
+
+    **Course authoring flow**
+    1. Pick or create a category (`Categories`).
+    2. Optionally upload a thumbnail, then create the course (`Courses`). It starts as `DRAFT`.
+    3. Add sections (`Sections`) and video lessons to them (`Video Lessons`). Videos go straight to
+       storage through signed URLs, then are transcoded in the background.
+    4. Publish the course once every section has lessons and every video is `READY`.
+
+    **Errors** are returned as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details
+    (`application/problem+json`).
+
+    **Identity**: authentication is not in place yet. Endpoints that act for a teacher read the
+    optional `X-Teacher-Id` header instead.
+  title: Skilledit API
+  version: 0.0.1-SNAPSHOT
+servers:
+- description: Local development
+  url: http://localhost:8081
+tags:
+- description: "Course categories, in a teacher-defined display order."
+  name: Categories
+- description: "Courses: create, read, publish and unpublish, plus thumbnail upload."
+  name: Courses
+- description: The sections that make up a course's curriculum.
+  name: Sections
+- description: "Video lessons: direct-to-storage upload, then background transcoding."
+  name: Video Lessons
+paths:
+  /api/v1/category:
+    get:
+      description: "Returns every category, active and inactive."
+      operationId: listCategories
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryList"
+          description: All categories.
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: List categories
+      tags:
+      - Categories
+    post:
+      description: "Creates a category at the end of the display order. Names are\
+        \ unique, ignoring case."
+      operationId: createCategory
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRequest"
+        description: The category to create.
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+          description: Category created.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Create a category
+      tags:
+      - Categories
+  /api/v1/category/{id}:
+    delete:
+      description: Deletes the category and moves the categories after it up one place
+        in the display order.
+      operationId: deleteCategory
+      parameters:
+      - description: Category ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Category deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Delete a category
+      tags:
+      - Categories
+    get:
+      description: "Returns one category by its ID, whether active or not."
+      operationId: getCategory
+      parameters:
+      - description: Category ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+          description: The category.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Get a category
+      tags:
+      - Categories
+    patch:
+      description: "Partial update: only fields present and non-null in the body change.\
+        \ Returns `409` if the update would change nothing."
+      operationId: updateCategory
+      parameters:
+      - description: Category ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchCategoryRequest"
+        description: The fields to change.
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+          description: The updated category.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Update a category
+      tags:
+      - Categories
+  /api/v1/courses:
+    post:
+      description: |-
+        Creates a course in `DRAFT` status, owned by the calling teacher.
+
+        To attach a thumbnail, first upload it with `createThumbnailUploadUrl`, then send its
+        `objectPath` as `thumbnailUrl`. Titles are unique, ignoring case.
+      operationId: createCourse
+      parameters:
+      - description: "ID of the teacher making the call. Temporary stand-in until\
+          \ authentication is added: when it is omitted, the default teacher `00000000-0000-0000-0000-000000000001`\
+          \ is used."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Teacher-Id
+        required: false
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCourseRequest"
+        description: The course to create.
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+          description: Course created.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Create a course
+      tags:
+      - Courses
+  /api/v1/courses/upload-url:
+    get:
+      description: |-
+        Returns a signed URL (valid for 15 minutes) to upload a course thumbnail straight to storage.
+        `PUT` the image to `signedUrl` with `Content-Type: {requiredContentType}`, then send
+        `objectPath` as `thumbnailUrl` in `createCourse`. Allowed types: JPEG, PNG, WEBP.
+      operationId: createThumbnailUploadUrl
+      parameters:
+      - description: "Original file name; only a `.jpg`, `.jpeg`, `.png` or `.webp`\
+          \ extension is kept."
+        example: cover.jpg
+        in: query
+        name: fileName
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - description: MIME type of the image.
+        example: image/jpeg
+        in: query
+        name: contentType
+        required: true
+        schema:
+          type: string
+          enum:
+          - image/jpeg
+          - image/png
+          - image/webp
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThumbnailUploadUrl"
+          description: Signed upload URL.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Get a thumbnail upload URL
+      tags:
+      - Courses
+  /api/v1/courses/{courseId}:
+    get:
+      description: "Returns one course by its ID, in any status. `thumbnailUrl` is\
+        \ a fresh signed URL valid for 60 minutes."
+      operationId: getCourse
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+          description: The course.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Get a course
+      tags:
+      - Courses
+  /api/v1/courses/{courseId}/publish:
+    post:
+      description: |-
+        Moves a `DRAFT` course to `PUBLISHED`. Publishing an already published course changes nothing and returns it.
+
+        The course must have at least one section, every section at least one lesson, and every
+        video lesson must be `READY`. Otherwise the `409` body lists every violation, so all of
+        them can be shown at once.
+      operationId: publishCourse
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "ID of the teacher making the call. Temporary stand-in until\
+          \ authentication is added: when it is omitted, the default teacher `00000000-0000-0000-0000-000000000001`\
+          \ is used."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Teacher-Id
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+          description: The published course.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PublishValidationFailed"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Publish a course
+      tags:
+      - Courses
+  /api/v1/courses/{courseId}/sections:
+    get:
+      description: "Returns the course's sections in display order, each with its\
+        \ lessons. Poll this to follow a video lesson's `videoStatus` while it is\
+        \ transcoded."
+      operationId: listSections
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Section"
+          description: "The sections, in display order."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: List a course's sections
+      tags:
+      - Sections
+    post:
+      description: "Adds a section at the end of the course. Titles are unique within\
+        \ a course, ignoring case."
+      operationId: createSection
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSectionRequest"
+        description: The section to create.
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Section"
+          description: Section created.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Add a section to a course
+      tags:
+      - Sections
+  /api/v1/courses/{courseId}/sections/{sectionId}:
+    delete:
+      description: Deletes the section and its lessons.
+      operationId: deleteSection
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: Section ID.
+        example: 9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f
+        in: path
+        name: sectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Section deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Delete a section
+      tags:
+      - Sections
+  /api/v1/courses/{courseId}/unpublish:
+    post:
+      description: Moves a `PUBLISHED` course back to `DRAFT`. Unpublishing a draft
+        changes nothing and returns it. `ARCHIVED` courses are rejected with `409`.
+      operationId: unpublishCourse
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "ID of the teacher making the call. Temporary stand-in until\
+          \ authentication is added: when it is omitted, the default teacher `00000000-0000-0000-0000-000000000001`\
+          \ is used."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Teacher-Id
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+          description: "The course, now a draft."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Unpublish a course
+      tags:
+      - Courses
+  /api/v1/sections/{sectionId}/lessons/video:
+    post:
+      description: |-
+        Last step of adding a video lesson, once the upload has finished. Checks the stored file and
+        creates the lesson at the end of the section with `videoStatus` `PROCESSING`, then starts
+        transcoding. Follow its progress with `listSections`.
+
+        If the stored file is too large or not a supported video, it is deleted and the request fails
+        with `413` or `415`.
+      operationId: createVideoLesson
+      parameters:
+      - description: Section ID.
+        example: 9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f
+        in: path
+        name: sectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVideoLessonRequest"
+        description: The lesson to create.
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoLesson"
+          description: Lesson created; transcoding has started.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Create a video lesson
+      tags:
+      - Video Lessons
+  /api/v1/sections/{sectionId}/lessons/video/upload-url:
+    post:
+      description: |-
+        Step 1 of adding a video lesson. Returns a signed URL (valid for 15 minutes) that starts a
+        resumable upload straight to storage; no lesson is created yet. See `VideoUploadUrl` for
+        how to upload. Allowed types: MP4, WEBM, MOV, up to 1 GiB.
+      operationId: createVideoUploadUrl
+      parameters:
+      - description: Section ID.
+        example: 9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f
+        in: path
+        name: sectionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VideoUploadUrlRequest"
+        description: The video to upload.
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoUploadUrl"
+          description: Signed URL that starts the upload.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Start a video upload
+      tags:
+      - Video Lessons
+components:
+  responses:
+    BadRequest:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: "Unsupported file type: image/gif. Allowed types: JPEG, PNG,\
+                  \ WEBP"
+                instance: /api/v1/courses/upload-url
+                status: 400
+                timestamp: 2026-12-29T10:15:30Z
+                title: Bad Request
+                type: about:blank
+          schema:
+            $ref: "#/components/schemas/Problem"
+      description: "The request is malformed, e.g. a path or query parameter is missing\
+        \ or has the wrong format."
+    Conflict:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: "Category already exists with name: Web Development"
+                instance: /api/v1/category
+                status: 409
+                timestamp: 2026-12-29T10:15:30Z
+                title: Resource Conflict
+                type: about:blank
+          schema:
+            $ref: "#/components/schemas/Problem"
+      description: "The request conflicts with the current state, e.g. a duplicate\
+        \ name or a disallowed status change."
+    Forbidden:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: You are not allowed to modify course 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                instance: /api/v1/courses/3fa85f64-5717-4562-b3fc-2c963f66afa6/publish
+                status: 403
+                timestamp: 2026-12-29T10:15:30Z
+                title: Forbidden
+                type: about:blank
+          schema:
+            $ref: "#/components/schemas/Problem"
+      description: The caller does not own this resource.
+    InternalServerError:
+      description: Unexpected server error.
+    NotFound:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: "Category not found with ID: 3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                instance: /api/v1/category/3fa85f64-5717-4562-b3fc-2c963f66afa6
+                status: 404
+                timestamp: 2026-12-29T10:15:30Z
+                title: Resource Not Found
+                type: about:blank
+          schema:
+            $ref: "#/components/schemas/Problem"
+      description: A resource in the path or body does not exist.
+    PayloadTooLarge:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: Video size 2147483648 bytes exceeds the maximum of 1073741824
+                  bytes
+                instance: /api/v1/sections/9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f/lessons/video/upload-url
+                maxSizeBytes: 1073741824
+                status: 413
+                timestamp: 2026-12-29T10:15:30Z
+                title: Video Too Large
+                type: about:blank
+          schema:
+            $ref: "#/components/schemas/VideoTooLargeProblem"
+      description: The video is larger than the allowed maximum.
+    PublishValidationFailed:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: Course is not ready to publish
+                instance: /api/v1/courses/3fa85f64-5717-4562-b3fc-2c963f66afa6/publish
+                status: 409
+                timestamp: 2026-12-29T10:15:30Z
+                title: Course Not Ready To Publish
+                type: about:blank
+                violations:
+                - code: EMPTY_SECTION
+                  message: Section 'Getting Started' has no lessons
+                  sectionId: 9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f
+          schema:
+            $ref: "#/components/schemas/PublishProblem"
+      description: "The course cannot be published: it is `ARCHIVED`, or its content\
+        \ breaks the publish rules (then `violations` lists every reason)."
+    UnsupportedMediaType:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: "Unsupported video type: video/avi. Allowed types: MP4, WEBM,\
+                  \ MOV"
+                instance: /api/v1/sections/9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f/lessons/video/upload-url
+                status: 415
+                timestamp: 2026-12-29T10:15:30Z
+                title: Unsupported Media Type
+                type: about:blank
+          schema:
+            $ref: "#/components/schemas/Problem"
+      description: "The video type is not supported. Allowed types: MP4, WEBM, MOV."
+    ValidationFailed:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: Validation failed for one or more fields
+                errors:
+                - field: categoryName
+                  message: Category name is required
+                instance: /api/v1/category
+                status: 400
+                timestamp: 2026-12-29T10:15:30Z
+                title: Invalid Request Content
+                type: about:blank
+          schema:
+            $ref: "#/components/schemas/ValidationProblem"
+      description: "The request is invalid. When body fields fail validation, `errors`\
+        \ lists each one."
+  schemas:
+    Category:
+      type: object
+      description: A course category.
+      properties:
+        active:
+          type: boolean
+          description: Whether the category is visible.
+          example: true
+        categoryId:
+          type: string
+          format: uuid
+          description: Category ID.
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+          readOnly: true
+        categoryName:
+          type: string
+          description: Category name.
+          example: Web Development
+        description:
+          type: string
+          description: What the category covers.
+          example: Frontend and backend web technologies
+        displayOrder:
+          type: integer
+          format: int32
+          description: Position in the category list (1-based).
+          example: 1
+      required:
+      - active
+      - categoryId
+      - categoryName
+      - displayOrder
+    CategoryList:
+      type: object
+      description: All categories.
+      properties:
+        categories:
+          type: array
+          description: The categories.
+          items:
+            $ref: "#/components/schemas/Category"
+      required:
+      - categories
+    Course:
+      type: object
+      description: A course and its publishing state.
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+          description: Category ID.
+          example: 5b1c2d3e-4f5a-6b7c-8d9e-0f1a2b3c4d5e
+        categoryName:
+          type: string
+          description: "Category name, for display."
+          example: Web Development
+          readOnly: true
+        courseId:
+          type: string
+          format: uuid
+          description: Course ID.
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          description: When the course was created (UTC).
+          example: 2026-12-29T10:15:30Z
+          readOnly: true
+        description:
+          type: string
+          description: Full description.
+          example: "In this course you will build a complete backend with Spring Boot,\
+            \ PostgreSQL and Docker."
+        publishedAt:
+          type: string
+          format: date-time
+          description: When the course was last published (UTC). Absent while the
+            course is a draft.
+          example: 2026-12-30T08:00:00Z
+          readOnly: true
+        shortDescription:
+          type: string
+          description: One-line summary.
+          example: Build and ship a production-ready REST API.
+        slug:
+          type: string
+          description: URL-safe identifier derived from the title; a numeric suffix
+            is added if it is taken.
+          example: spring-boot-from-zero-to-production
+          readOnly: true
+        status:
+          $ref: "#/components/schemas/CourseStatus"
+          readOnly: true
+        teacherId:
+          type: string
+          format: uuid
+          description: ID of the teacher who owns the course.
+          example: 00000000-0000-0000-0000-000000000001
+          readOnly: true
+        thumbnailUrl:
+          type: string
+          format: uri
+          description: Short-lived signed URL to view the thumbnail (valid for 60
+            minutes). Absent when the course has no thumbnail.
+          example: https://storage.googleapis.com/skilledit-thumbnails-dev/thumbnails/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg?X-Goog-Signature=...
+          readOnly: true
+        title:
+          type: string
+          description: Course title.
+          example: Spring Boot from Zero to Production
+        totalSections:
+          type: integer
+          format: int32
+          description: Number of sections in the course.
+          example: 0
+          readOnly: true
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the course was last changed (UTC).
+          example: 2026-12-29T10:15:30Z
+          readOnly: true
+      required:
+      - categoryId
+      - courseId
+      - slug
+      - status
+      - teacherId
+      - title
+    CourseStatus:
+      type: string
+      description: |-
+        Course lifecycle:
+        * `DRAFT`: being authored, not visible to students
+        * `PUBLISHED`: visible to students
+        * `ARCHIVED`: retired; cannot be published or unpublished
+      enum:
+      - DRAFT
+      - PUBLISHED
+      - ARCHIVED
+    CreateCategoryRequest:
+      type: object
+      description: A new course category. It is added at the end of the display order.
+      properties:
+        active:
+          type: boolean
+          default: true
+          description: Whether the category is visible. Defaults to `true` when omitted.
+          example: true
+        categoryName:
+          type: string
+          description: "Category name, unique (case-insensitive)."
+          example: Web Development
+          minLength: 1
+        description:
+          type: string
+          description: What the category covers.
+          example: Frontend and backend web technologies
+      required:
+      - categoryName
+    CreateCourseRequest:
+      type: object
+      description: A new course. It is created in `DRAFT` status.
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+          description: ID of an existing category.
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        description:
+          type: string
+          description: Full course description.
+          example: "In this course you will build a complete backend with Spring Boot,\
+            \ PostgreSQL and Docker."
+        shortDescription:
+          type: string
+          description: One-line summary shown on course cards.
+          example: Build and ship a production-ready REST API.
+          maxLength: 250
+          minLength: 0
+        thumbnailUrl:
+          type: string
+          description: "`objectPath` of an already-uploaded thumbnail, as returned\
+            \ by `GET /api/v1/courses/upload-url`. Must start with `thumbnails/` and\
+            \ the file must exist in storage."
+          example: thumbnails/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg
+        title:
+          type: string
+          description: "Course title, unique across all courses (case-insensitive).\
+            \ The URL slug is derived from it."
+          example: Spring Boot from Zero to Production
+          maxLength: 255
+          minLength: 0
+      required:
+      - categoryId
+      - title
+    CreateSectionRequest:
+      type: object
+      description: A new section. It is added at the end of the course's curriculum.
+      properties:
+        title:
+          type: string
+          description: "Section title, unique within the course (case-insensitive)."
+          example: Getting Started
+          maxLength: 255
+          minLength: 0
+      required:
+      - title
+    CreateVideoLessonRequest:
+      type: object
+      description: Creates a video lesson from a video that has finished uploading.
+      properties:
+        objectPath:
+          type: string
+          description: The `objectPath` returned by the upload-URL call for this same
+            section. The upload must be complete.
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6/9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f/7c9e6679-7425-40de-944b-e07fc1f90ae7.mp4
+          minLength: 1
+        title:
+          type: string
+          description: Lesson title.
+          example: Installing the JDK
+          maxLength: 255
+          minLength: 0
+      required:
+      - objectPath
+      - title
+    FieldError:
+      type: object
+      description: One field that failed validation.
+      properties:
+        field:
+          type: string
+          description: Name of the invalid field in the request body.
+          example: categoryName
+        message:
+          type: string
+          description: Why the value was rejected.
+          example: Category name is required
+      required:
+      - field
+      - message
+    LessonSummary:
+      type: object
+      description: A lesson inside a section.
+      properties:
+        displayOrder:
+          type: integer
+          format: int32
+          description: Position within the section (1-based).
+          example: 1
+        durationSeconds:
+          type: integer
+          format: int32
+          description: "Video length in seconds, known once the video is `READY`."
+          example: 754
+        lessonId:
+          type: string
+          format: uuid
+          description: Lesson ID.
+          example: 1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0
+        lessonType:
+          $ref: "#/components/schemas/LessonType"
+        title:
+          type: string
+          description: Lesson title.
+          example: Installing the JDK
+        transcodeErrorMessage:
+          type: string
+          description: Why transcoding failed. Set only when `videoStatus` is `FAILED`.
+          example: Unsupported codec
+        videoStatus:
+          $ref: "#/components/schemas/VideoStatus"
+          description: Video processing state. Set only for `VIDEO` lessons.
+      required:
+      - displayOrder
+      - lessonId
+      - lessonType
+      - title
+    LessonType:
+      type: string
+      description: |-
+        Kind of lesson:
+        * `VIDEO`: uploaded video, transcoded to HLS
+        * `TEXT`: written content
+        * `YOUTUBE`: embedded YouTube video
+        * `QUIZ`: multiple-choice quiz
+      enum:
+      - VIDEO
+      - TEXT
+      - YOUTUBE
+      - QUIZ
+    PatchCategoryRequest:
+      type: object
+      description: "Partial update: only the fields sent are changed. A field that\
+        \ is omitted or `null` keeps its current value."
+      properties:
+        active:
+          type: boolean
+          description: Show (`true`) or hide (`false`) the category.
+          example: true
+        categoryName:
+          type: string
+          description: New category name.
+          example: Web Development
+        description:
+          type: string
+          description: New description.
+          example: Frontend and backend web technologies
+        displayOrder:
+          type: integer
+          format: int32
+          description: New position in the category list (1-based).
+          example: 2
+          minimum: 1
+    Problem:
+      type: object
+      description: Error body in RFC 9457 Problem Details format (application/problem+json).
+      properties:
+        detail:
+          type: string
+          description: Human-readable explanation of this occurrence.
+          example: "Category not found with ID: 3fa85f64-5717-4562-b3fc-2c963f66afa6"
+        instance:
+          type: string
+          format: uri-reference
+          description: Request path where the problem happened.
+          example: /api/v1/category/3fa85f64-5717-4562-b3fc-2c963f66afa6
+        status:
+          type: integer
+          format: int32
+          description: HTTP status code of this response.
+          example: 404
+          maximum: 599
+          minimum: 100
+        timestamp:
+          type: string
+          format: date-time
+          description: When the error happened (UTC).
+          example: 2026-12-29T10:15:30Z
+        title:
+          type: string
+          description: "Short, human-readable summary of the problem type."
+          example: Resource Not Found
+        type:
+          type: string
+          format: uri
+          default: about:blank
+          description: URI that identifies the problem type. `about:blank` when the
+            HTTP status says it all.
+          example: about:blank
+    PublishProblem:
+      type: object
+      description: "Problem Details for a course that cannot be published yet, listing\
+        \ every reason."
+      properties:
+        detail:
+          type: string
+          example: Course is not ready to publish
+        instance:
+          type: string
+          format: uri-reference
+          example: /api/v1/courses/3fa85f64-5717-4562-b3fc-2c963f66afa6/publish
+        status:
+          type: integer
+          format: int32
+          example: 409
+        timestamp:
+          type: string
+          format: date-time
+          example: 2026-12-29T10:15:30Z
+        title:
+          type: string
+          example: Course Not Ready To Publish
+        type:
+          type: string
+          format: uri
+          example: about:blank
+        violations:
+          type: array
+          description: Every rule the course currently breaks.
+          items:
+            $ref: "#/components/schemas/PublishViolation"
+    PublishViolation:
+      type: object
+      description: One reason the course cannot be published yet.
+      properties:
+        code:
+          type: string
+          description: |-
+            Machine-readable reason:
+            * `NO_SECTIONS`: the course has no sections
+            * `EMPTY_SECTION`: a section has no lessons (`sectionId` is set)
+            * `VIDEO_NOT_READY`: a video lesson has not finished processing (`sectionId` and `lessonId` are set)
+          enum:
+          - NO_SECTIONS
+          - EMPTY_SECTION
+          - VIDEO_NOT_READY
+          example: EMPTY_SECTION
+        lessonId:
+          type: string
+          format: uuid
+          description: "The lesson the problem belongs to, if any."
+          example: 1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0
+        message:
+          type: string
+          description: Human-readable explanation.
+          example: Section 'Getting Started' has no lessons
+        sectionId:
+          type: string
+          format: uuid
+          description: "The section the problem belongs to, if any."
+          example: 9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f
+      required:
+      - code
+      - message
+    Section:
+      type: object
+      description: "A section of a course's curriculum, with its lessons."
+      properties:
+        courseId:
+          type: string
+          format: uuid
+          description: ID of the course the section belongs to.
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          description: When the section was created (UTC).
+          example: 2026-12-29T10:15:30Z
+          readOnly: true
+        displayOrder:
+          type: integer
+          format: int32
+          description: Position within the course (1-based).
+          example: 1
+          readOnly: true
+        lessons:
+          type: array
+          description: Lessons in display order. Empty for a new section.
+          items:
+            $ref: "#/components/schemas/LessonSummary"
+          readOnly: true
+        sectionId:
+          type: string
+          format: uuid
+          description: Section ID.
+          example: 9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f
+          readOnly: true
+        title:
+          type: string
+          description: Section title.
+          example: Getting Started
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the section was last changed (UTC).
+          example: 2026-12-29T10:15:30Z
+          readOnly: true
+      required:
+      - courseId
+      - displayOrder
+      - sectionId
+      - title
+    ThumbnailUploadUrl:
+      type: object
+      description: |-
+        A signed URL to upload a course thumbnail straight to storage. Send the image bytes with
+        `PUT {signedUrl}` and the header `Content-Type: {requiredContentType}`, then pass `objectPath`
+        as `thumbnailUrl` when creating the course.
+      properties:
+        expiresInMinutes:
+          type: integer
+          format: int64
+          description: Minutes until `signedUrl` expires.
+          example: 15
+        objectPath:
+          type: string
+          description: Where the image will be stored. Send it as `thumbnailUrl` in
+            `createCourse`.
+          example: thumbnails/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg
+        requiredContentType:
+          type: string
+          description: The `Content-Type` header the upload must send; the signature
+            covers it.
+          example: image/jpeg
+        signedUrl:
+          type: string
+          format: uri
+          description: V4 signed URL that accepts one `PUT` of the image.
+          example: https://storage.googleapis.com/skilledit-thumbnails-dev/thumbnails/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Signature=...
+      required:
+      - expiresInMinutes
+      - objectPath
+      - requiredContentType
+      - signedUrl
+    ValidationProblem:
+      type: object
+      description: "Problem Details for a request body that failed validation, with\
+        \ one entry per invalid field."
+      properties:
+        detail:
+          type: string
+          example: Validation failed for one or more fields
+        errors:
+          type: array
+          description: The fields that failed validation.
+          items:
+            $ref: "#/components/schemas/FieldError"
+        instance:
+          type: string
+          format: uri-reference
+          example: /api/v1/category
+        status:
+          type: integer
+          format: int32
+          example: 400
+        timestamp:
+          type: string
+          format: date-time
+          example: 2026-12-29T10:15:30Z
+        title:
+          type: string
+          example: Invalid Request Content
+        type:
+          type: string
+          format: uri
+          example: about:blank
+    VideoLesson:
+      type: object
+      description: A video lesson that was just created. Transcoding has started.
+      properties:
+        contentType:
+          type: string
+          description: MIME type of the uploaded video.
+          example: video/mp4
+        displayOrder:
+          type: integer
+          format: int32
+          description: Position within the section (1-based).
+          example: 1
+        lessonId:
+          type: string
+          format: uuid
+          description: Lesson ID.
+          example: 1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0
+          readOnly: true
+        objectPath:
+          type: string
+          description: Storage path of the uploaded raw video.
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6/9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f/7c9e6679-7425-40de-944b-e07fc1f90ae7.mp4
+        sectionId:
+          type: string
+          format: uuid
+          description: ID of the section the lesson belongs to.
+          example: 9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f
+        sizeBytes:
+          type: integer
+          format: int64
+          description: "Size of the uploaded video, in bytes."
+          example: 52428800
+        title:
+          type: string
+          description: Lesson title.
+          example: Installing the JDK
+        videoStatus:
+          $ref: "#/components/schemas/VideoStatus"
+          description: '`PROCESSING` right after creation.'
+      required:
+      - contentType
+      - displayOrder
+      - lessonId
+      - objectPath
+      - sectionId
+      - sizeBytes
+      - title
+      - videoStatus
+    VideoStatus:
+      type: string
+      description: |-
+        Video lesson lifecycle, `UPLOADED` → `PROCESSING` → `READY` or `FAILED`:
+        * `UPLOADED`: raw video stored, transcoding not started
+        * `PROCESSING`: being transcoded
+        * `READY`: playable
+        * `FAILED`: transcoding failed; see `transcodeErrorMessage`
+      enum:
+      - UPLOADED
+      - PROCESSING
+      - READY
+      - FAILED
+    VideoTooLargeProblem:
+      type: object
+      description: Problem Details for a video larger than the allowed maximum.
+      properties:
+        detail:
+          type: string
+          example: Video size 2147483648 bytes exceeds the maximum of 1073741824 bytes
+        instance:
+          type: string
+          format: uri-reference
+          example: /api/v1/sections/9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f/lessons/video/upload-url
+        maxSizeBytes:
+          type: integer
+          format: int64
+          description: "Largest allowed video size, in bytes."
+          example: 1073741824
+        status:
+          type: integer
+          format: int32
+          example: 413
+        timestamp:
+          type: string
+          format: date-time
+          example: 2026-12-29T10:15:30Z
+        title:
+          type: string
+          example: Video Too Large
+        type:
+          type: string
+          format: uri
+          example: about:blank
+    VideoUploadUrl:
+      type: object
+      description: |-
+        A signed URL that starts a resumable upload to storage:
+        1. `POST {signedUrl}` with exactly `requiredHeaders` and an empty body. Storage answers `201` with a
+           session URI in its `Location` header.
+        2. `PUT` the video bytes to that session URI (in chunks if you like).
+        3. Call `createVideoLesson` with `objectPath`.
+      properties:
+        expiresInMinutes:
+          type: integer
+          format: int64
+          description: Minutes until `signedUrl` expires.
+          example: 15
+        httpMethod:
+          type: string
+          description: HTTP method for the call to `signedUrl`.
+          enum:
+          - POST
+          example: POST
+        maxSizeBytes:
+          type: integer
+          format: int64
+          description: "Largest allowed video size, in bytes."
+          example: 1073741824
+        objectPath:
+          type: string
+          description: Where the video will be stored. Send it to `createVideoLesson`
+            once the upload is done.
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6/9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f/7c9e6679-7425-40de-944b-e07fc1f90ae7.mp4
+        requiredContentType:
+          type: string
+          description: Normalized MIME type of the video.
+          example: video/mp4
+        requiredHeaders:
+          type: object
+          additionalProperties:
+            type: string
+          description: Headers the call to `signedUrl` must send exactly; the signature
+            covers them.
+          example:
+            Content-Type: video/mp4
+            x-goog-resumable: start
+        signedUrl:
+          type: string
+          format: uri
+          description: V4 signed URL that starts the resumable upload session.
+          example: https://storage.googleapis.com/skilledit-raw-videos-dev/3fa85f64-5717-4562-b3fc-2c963f66afa6/9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f/7c9e6679-7425-40de-944b-e07fc1f90ae7.mp4?X-Goog-Signature=...
+        uploadMethod:
+          type: string
+          description: Upload protocol.
+          enum:
+          - RESUMABLE
+          example: RESUMABLE
+      required:
+      - expiresInMinutes
+      - httpMethod
+      - maxSizeBytes
+      - objectPath
+      - requiredContentType
+      - requiredHeaders
+      - signedUrl
+      - uploadMethod
+    VideoUploadUrlRequest:
+      type: object
+      description: The video the client is about to upload.
+      properties:
+        contentType:
+          type: string
+          description: MIME type of the video.
+          enum:
+          - video/mp4
+          - video/webm
+          - video/quicktime
+          example: video/mp4
+          minLength: 1
+        fileName:
+          type: string
+          description: "Original file name. Only its extension is kept (`.mp4`, `.webm`\
+            \ or `.mov`)."
+          example: lesson-01.mp4
+          minLength: 1
+        sizeBytes:
+          type: integer
+          format: int64
+          description: File size in bytes (at most 1 GiB).
+          example: 52428800
+          maximum: 1073741824
+      required:
+      - contentType
+      - fileName
+      - sizeBytes

@@ -1,5 +1,6 @@
 package io.skilled.skilledit.controller;
 
+import io.skilled.skilledit.controller.api.LessonVideoApi;
 import io.skilled.skilledit.dto.request.CreateVideoLessonRequestDto;
 import io.skilled.skilledit.dto.request.VideoUploadUrlRequestDto;
 import io.skilled.skilledit.dto.response.VideoLessonResponse;
@@ -16,11 +17,12 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/sections/{sectionId}/lessons/video")
 @RequiredArgsConstructor
-public class LessonVideoController {
+public class LessonVideoController implements LessonVideoApi {
 
     private final LessonVideoService lessonVideoService;
 
     /** Step 1: get a signed upload URL. No lesson is created yet. */
+    @Override
     @PostMapping("/upload-url")
     public ResponseEntity<VideoUploadUrlResponse> createUploadUrl(
             @PathVariable UUID sectionId, @Valid @RequestBody VideoUploadUrlRequestDto dto) {
@@ -28,6 +30,7 @@ public class LessonVideoController {
     }
 
     /** Step 4: after the upload finished, verify the file and create the lesson. */
+    @Override
     @PostMapping
     public ResponseEntity<VideoLessonResponse> createVideoLesson(
             @PathVariable UUID sectionId, @Valid @RequestBody CreateVideoLessonRequestDto dto) {

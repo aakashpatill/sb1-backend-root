@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: skilledit
+  mvc:
+    # Framework errors (405, 415, type mismatch, ...) also answer with RFC 9457 application/problem+json
+    problemdetails:
+      enabled: true
   datasource:
     url: jdbc:postgresql://localhost:5432/skilled_db
     username: postgres
@@ -27,9 +31,25 @@ logging:
     org.flywaydb: INFO
 
 springdoc:
+  # Set SPRINGDOC_ENABLED=false to hide the spec and Swagger UI (e.g. in production)
   api-docs:
-    enabled: true
+    enabled: ${SPRINGDOC_ENABLED:true}
     path: /api-docs
+    version: openapi_3_1
+  # Errors are documented per operation in the *Api interfaces, not inferred from @ExceptionHandler methods
+  override-with-generic-response: false
+  # Sorted keys keep docs/openapi.yaml deterministic, so PR diffs show only real API changes
+  writer-with-order-by-keys: true
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
+  paths-to-match: /api/**
+  show-actuator: false
   swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
     path: /swagger-ui.html
     try-it-out-enabled: true
+    tags-sorter: alpha
+    operations-sorter: method
+    display-request-duration: true
+    display-operation-id: true
+    persist-authorization: true

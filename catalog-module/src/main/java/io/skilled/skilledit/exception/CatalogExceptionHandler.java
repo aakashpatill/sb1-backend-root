@@ -2,6 +2,8 @@ package io.skilled.skilledit.exception;
 
 import io.skilled.skilledit.dto.response.FieldErrorDto;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -12,6 +14,8 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 
+// Runs before Boot's ProblemDetailsExceptionHandler (@Order(0)), so @Valid errors keep the "errors" list
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(basePackages = "io.skilled.skilledit.controller")
 public class CatalogExceptionHandler {
 

@@ -1,5 +1,6 @@
 package io.skilled.skilledit.controller;
 
+import io.skilled.skilledit.controller.api.CourseApi;
 import io.skilled.skilledit.dto.request.CreateCourseRequestDto;
 import io.skilled.skilledit.dto.response.CourseResponseDto;
 import io.skilled.skilledit.dto.response.UploadUrlResponse;
@@ -15,7 +16,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/courses")
-public class CourseController {
+public class CourseController implements CourseApi {
 
     private static final UUID DEFAULT_TEACHER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
@@ -27,6 +28,7 @@ public class CourseController {
         this.storageService = storageService;
     }
 
+    @Override
     @PostMapping
     public ResponseEntity<CourseResponseDto> createCourse(
             @Valid @RequestBody CreateCourseRequestDto requestDto,
@@ -37,6 +39,7 @@ public class CourseController {
     }
 
     /** DRAFT -> PUBLISHED. 409 with a violations list if the course content is not ready. */
+    @Override
     @PostMapping("/{courseId}/publish")
     public ResponseEntity<CourseResponseDto> publishCourse(
             @PathVariable UUID courseId,
@@ -46,6 +49,7 @@ public class CourseController {
     }
 
     /** PUBLISHED -> DRAFT. */
+    @Override
     @PostMapping("/{courseId}/unpublish")
     public ResponseEntity<CourseResponseDto> unpublishCourse(
             @PathVariable UUID courseId,
@@ -54,12 +58,14 @@ public class CourseController {
         return ResponseEntity.ok(courseService.unpublishCourse(courseId, resolveTeacherId(teacherId)));
     }
 
+    @Override
     @GetMapping("/{courseId}")
     public ResponseEntity<CourseResponseDto> getCourseById(@PathVariable UUID courseId){
         CourseResponseDto response = courseService.getCourseById(courseId);
         return ResponseEntity.ok(response);
     }
 
+    @Override
     @GetMapping("/upload-url")
     public ResponseEntity<UploadUrlResponse> getUploadUrl(
             @RequestParam @NotBlank(message = "filename is required") String fileName,

@@ -1,0 +1,15 @@
+# Lint rules for docs/openapi.yaml:  npx @stoplight/spectral-cli lint docs/openapi.yaml
+extends: ["spectral:oas"]
+rules:
+  # Every operation needs a description for client devs, not just a summary
+  operation-description: error
+  operation-operationId: error
+  operation-tags: error
+  operation-tag-defined: error
+  oas3-valid-media-example: error
+  oas3-valid-schema-example: error
+  # No license chosen for this project yet
+  info-license: off
+  license-url: off
+  # No contact published yet
+  info-contact: off

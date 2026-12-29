@@ -1,5 +1,6 @@
 package io.skilled.skilledit.controller;
 
+import io.skilled.skilledit.controller.api.SectionApi;
 import io.skilled.skilledit.dto.request.CreateCategoryRequestDto;
 import io.skilled.skilledit.dto.request.CreateSectionRequestDto;
 import io.skilled.skilledit.dto.response.SectionResponseDto;
@@ -16,10 +17,11 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/courses/{courseId}/sections")
 @RequiredArgsConstructor
-public class SectionController {
+public class SectionController implements SectionApi {
 
     private final SectionService sectionService;
 
+    @Override
     @PostMapping
     public ResponseEntity<SectionResponseDto> createSection(
             @PathVariable UUID courseId,
@@ -30,12 +32,14 @@ public class SectionController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    @Override
     @GetMapping
     public ResponseEntity<List<SectionResponseDto>> getSections(@PathVariable UUID courseId) {
         List<SectionResponseDto> response = sectionService.getSectionsByCourseId(courseId);
         return ResponseEntity.ok(response);
     }
 
+    @Override
     @DeleteMapping("/{sectionId}")
     public ResponseEntity<Void> deleteSection(
             @PathVariable UUID courseId,

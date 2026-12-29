@@ -41,6 +41,7 @@
 		<mapstruct.version>1.6.3</mapstruct.version>
 		<!-- Aligns google-cloud-storage (2.68.0) and google-cloud-pubsub with one gRPC/Protobuf set -->
 		<google-cloud-libraries-bom.version>26.82.0</google-cloud-libraries-bom.version>
+		<springdoc.version>3.0.3</springdoc.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
@@ -195,12 +196,11 @@
 			<artifactId>testcontainers-postgresql</artifactId>
 			<scope>test</scope>
 		</dependency>
-		<!-- Source: https://mvnrepository.com/artifact/org.springdoc/springdoc-openapi-starter-webmvc-ui -->
+		<!-- OpenAPI 3.1 spec (/api-docs) and Swagger UI; see README "API documentation" -->
 		<dependency>
 			<groupId>org.springdoc</groupId>
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-			<version>3.0.3</version>
-			<scope>compile</scope>
+			<version>${springdoc.version}</version>
 		</dependency>
 	</dependencies>
 	<build>
