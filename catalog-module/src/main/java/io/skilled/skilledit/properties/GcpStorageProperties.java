@@ -50,6 +50,10 @@ public class GcpStorageProperties {
         @Min(value = 1, message = "Max video size must be positive")
         private long maxVideoSizeBytes = 1_073_741_824L; // 1 GB
 
+        /** TTL of the shared HLS playlist cache. Signed segment URLs inside must outlive it. */
+        @Min(value = 1, message = "HLS playlist cache duration must be at least 1 minute")
+        private long hlsPlaylistCacheMinutes = 10;
+
 //        @Min(value = 1, message = "Video upload url duration must be at least 1 minute")
 //        private long videoUploadUrlDurationMinutes = 60; // not needed in this case
     }

@@ -46,3 +46,22 @@ npx @stoplight/spectral-cli lint docs/openapi.yaml
 
 The test needs Docker (Testcontainers) and the local GCP key, like the other app-runner tests. It also fails
 if an operation has no `operationId`, summary, description, tag or `500` response.
+
+## HLS preview playback
+
+`GET /api/v1/courses/{courseId}/sections` returns `hlsPlaybackUrl` for every `READY` video lesson, e.g.
+`/api/v1/lessons/{lessonId}/hls/master.m3u8`. The backend serves the `.m3u8` playlists from the private HLS bucket
+and replaces each segment link with a signed GCS URL, so the player downloads segments directly from GCS.
+Rendered playlists are cached for `gcp.storage.hls-playlist-cache-minutes` (default 10), which must stay below
+`gcp.storage.read-url-duration-minutes` (default 60).
+
+hls.js fetches segments with XHR, so the HLS bucket needs a CORS rule for the frontend origin (one-off setup):
+
+```bash
+cat > cors.json <<'JSON'
+[{"origin": ["http://localhost:5173"], "method": ["GET"], "responseHeader": ["Content-Type", "Range"], "maxAgeSeconds": 3600}]
+JSON
+gcloud storage buckets update gs://skilledit-hls-videos-dev --cors-file=cors.json
+```
+
+Add your deployed frontend origins to `origin` as needed.

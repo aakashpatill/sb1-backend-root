@@ -16,6 +16,7 @@ public final class OpenApiComponents {
     public static final String TAG_COURSES = "Courses";
     public static final String TAG_SECTIONS = "Sections";
     public static final String TAG_VIDEO_LESSONS = "Video Lessons";
+    public static final String TAG_PLAYBACK = "Playback";
 
     // X-Teacher-Id header. Declared inline on each operation: OpenAPI forbids the in/name/schema siblings
     // springdoc would add next to a $ref to a parameter component.

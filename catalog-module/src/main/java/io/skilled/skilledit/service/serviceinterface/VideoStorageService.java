@@ -25,4 +25,10 @@ public interface VideoStorageService {
 
     /** Trims and lowercases the type; throws UnsupportedVideoTypeException if not allowed. */
     String normalizeVideoContentType(String contentType);
+
+    /** Reads an object from the HLS bucket; throws HlsAssetNotFoundException if it does not exist. */
+    byte[] readHlsObject(String objectKey);
+
+    /** Short-lived V4 signed GET URL for an object in the HLS bucket. Signed locally, no network call. */
+    String signHlsReadUrl(String objectKey);
 }

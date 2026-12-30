@@ -27,6 +27,11 @@ public record LessonSummaryDto(
         Integer durationSeconds,
 
         @Schema(description = "Why transcoding failed. Set only when `videoStatus` is `FAILED`.", example = "Unsupported codec")
-        String transcodeErrorMessage
+        String transcodeErrorMessage,
+
+        @Schema(description = "HLS playlist URL for a quick preview, relative to the API host. "
+                + "Set only for `VIDEO` lessons whose `videoStatus` is `READY`.",
+                example = "/api/v1/lessons/1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0/hls/master.m3u8")
+        String hlsPlaybackUrl
 ) {
 }

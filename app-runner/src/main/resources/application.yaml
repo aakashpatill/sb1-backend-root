@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: skilledit
+  threads:
+    # Requests that wait on GCS (HLS playlist proxy) park a virtual thread instead of a Tomcat worker
+    virtual:
+      enabled: true
   mvc:
     # Framework errors (405, 415, type mismatch, ...) also answer with RFC 9457 application/problem+json
     problemdetails:

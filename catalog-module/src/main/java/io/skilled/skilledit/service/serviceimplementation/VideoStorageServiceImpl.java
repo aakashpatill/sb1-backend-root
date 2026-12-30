@@ -7,6 +7,7 @@ import com.google.cloud.storage.HttpMethod;
 import com.google.cloud.storage.Storage;
 import com.google.cloud.storage.StorageException;
 import io.skilled.skilledit.dto.response.VideoUploadUrlResponse;
+import io.skilled.skilledit.exception.HlsAssetNotFoundException;
 import io.skilled.skilledit.exception.UnsupportedVideoTypeException;
 import io.skilled.skilledit.exception.VideoTooLargeException;
 import io.skilled.skilledit.properties.GcpStorageProperties;
@@ -123,6 +124,29 @@ public class VideoStorageServiceImpl implements VideoStorageService {
         return normalized;
     }
 
+    @Override
+    public byte[] readHlsObject(String objectKey) {
+        try {
+            return storage.readAllBytes(BlobId.of(hlsBucketName(), objectKey));
+        } catch (StorageException ex) {
+            if (ex.getCode() == 404) {
+                throw new HlsAssetNotFoundException(objectKey);
+            }
+            throw ex;
+        }
+    }
+
+    @Override
+    public String signHlsReadUrl(String objectKey) {
+        BlobInfo blobInfo = BlobInfo.newBuilder(hlsBucketName(), objectKey).build();
+        return storage.signUrl(
+                blobInfo,
+                gcpStorageProperties.getStorage().getReadUrlDurationMinutes(),
+                TimeUnit.MINUTES,
+                Storage.SignUrlOption.httpMethod(HttpMethod.GET),
+                Storage.SignUrlOption.withV4Signature()).toString();
+    }
+
     private URL signResumableUploadUrl(String objectPath, String contentType,
                                        Map<String, String> extHeaders, long durationMinutes) {
         BlobInfo blobInfo = BlobInfo.newBuilder(videoBucketName(), objectPath)
@@ -151,6 +175,10 @@ public class VideoStorageServiceImpl implements VideoStorageService {
             }
         }
         return ALLOWED_VIDEO_TYPES.get(contentType);
+    }
+
+    private String hlsBucketName() {
+        return gcpStorageProperties.getStorage().getHlsBucketName();
     }
 
     private String videoBucketName() {

@@ -9,6 +9,8 @@ gcp:
     thumbnail-prefix: thumbnails/
     read-url-duration-minutes: 60
     max-video-size-bytes: 1073741824
+    # How long a rendered HLS playlist is shared between viewers. Keep well under read-url-duration-minutes.
+    hls-playlist-cache-minutes: 10
 
 transcoder:
   # local-docker: run skilledit-worker as a detached Docker container on this machine

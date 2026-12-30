@@ -477,6 +477,45 @@ paths:
       summary: Unpublish a course
       tags:
       - Courses
+  /api/v1/lessons/{lessonId}/hls/{path}:
+    get:
+      description: Serves the HLS playlists of a `READY` video lesson for preview
+        playback. Open `hlsPlaybackUrl` from the sections list in an HLS player. Links
+        to other playlists stay relative to this endpoint; segment links are signed
+        GCS URLs that expire after `gcp.storage.read-url-duration-minutes`. Not cacheable.
+      operationId: getHlsPlaylist
+      parameters:
+      - description: Lesson ID.
+        example: 1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0
+        in: path
+        name: lessonId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: Playlist path inside the lesson's HLS folder.
+        example: master.m3u8
+        in: path
+        name: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/vnd.apple.mpegurl:
+              schema:
+                type: string
+          description: The playlist.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Get a lesson's HLS playlist
+      tags:
+      - Playback
   /api/v1/sections/{sectionId}/lessons/video:
     post:
       description: |-
@@ -965,6 +1004,11 @@ components:
           format: int32
           description: "Video length in seconds, known once the video is `READY`."
           example: 754
+        hlsPlaybackUrl:
+          type: string
+          description: "HLS playlist URL for a quick preview, relative to the API\
+            \ host. Set only for `VIDEO` lessons whose `videoStatus` is `READY`."
+          example: /api/v1/lessons/1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0/hls/master.m3u8
         lessonId:
           type: string
           format: uuid
