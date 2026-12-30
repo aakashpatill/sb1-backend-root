@@ -28,3 +28,8 @@ transcoder:
     docker-binary: ${TRANSCODER_DOCKER_BINARY:docker}
     upload-concurrency: 4
     launch-timeout-seconds: 30
+
+catalog:
+  dev:
+    # Until enrollment-module exists nobody is enrolled. Set to true locally to try the student content view.
+    allow-all-enrollments: ${CATALOG_DEV_ALLOW_ALL_ENROLLMENTS:false}

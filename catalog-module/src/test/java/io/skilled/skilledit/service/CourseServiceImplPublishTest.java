@@ -1,5 +1,6 @@
 package io.skilled.skilledit.service;
 
+import io.skilled.skilledit.access.CourseAccessPolicy;
 import io.skilled.skilledit.domain.Course;
 import io.skilled.skilledit.domain.Lesson;
 import io.skilled.skilledit.domain.Section;
@@ -50,7 +51,8 @@ class CourseServiceImplPublishTest {
 
     @BeforeEach
     void setUp() {
-        service = new CourseServiceImpl(courseRepository, categoryRepository, courseMapper, storageService);
+        service = new CourseServiceImpl(courseRepository, categoryRepository, courseMapper, storageService,
+                new CourseAccessPolicy((studentId, courseId) -> false));
         course = Course.builder().courseId(UUID.randomUUID()).teacherId(TEACHER).title("C").status(CourseStatus.DRAFT).build();
         lenient().when(courseRepository.findById(course.getCourseId())).thenReturn(Optional.of(course));
         lenient().when(courseRepository.save(any(Course.class))).thenAnswer(inv -> inv.getArgument(0));

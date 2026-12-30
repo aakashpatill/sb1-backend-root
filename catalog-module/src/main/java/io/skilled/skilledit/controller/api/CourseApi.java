@@ -1,6 +1,7 @@
 package io.skilled.skilledit.controller.api;
 
 import io.skilled.skilledit.dto.request.CreateCourseRequestDto;
+import io.skilled.skilledit.dto.response.CourseContentDto;
 import io.skilled.skilledit.dto.response.CourseResponseDto;
 import io.skilled.skilledit.dto.response.UploadUrlResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -72,6 +73,41 @@ public interface CourseApi {
     @ApiResponse(responseCode = "404", ref = REF_NOT_FOUND)
     ResponseEntity<CourseResponseDto> getCourseById(
             @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId);
+
+    @Operation(operationId = "previewCourse", summary = "Preview a course as a student",
+            description = """
+                    Returns the course with its full curriculum and lesson content, exactly as an enrolled
+                    student gets it from `getCourseContent`, but in any status (including `DRAFT`) and with
+                    `preview: true`. Only the owning teacher may call it.
+
+                    Video lessons that have not finished processing are listed with `available: false`.
+                    To play a video, open `hlsPlaybackUrl` and send the same `X-Teacher-Id` header on
+                    playlist requests.""")
+    @ApiResponse(responseCode = "200", description = "The course as a student sees it.")
+    @ApiResponse(responseCode = "400", ref = REF_BAD_REQUEST)
+    @ApiResponse(responseCode = "403", ref = REF_FORBIDDEN)
+    @ApiResponse(responseCode = "404", ref = REF_NOT_FOUND)
+    ResponseEntity<CourseContentDto> previewCourse(
+            @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId,
+            @Parameter(in = ParameterIn.HEADER, name = TEACHER_ID_HEADER, description = TEACHER_ID_DESCRIPTION,
+                    example = TEACHER_ID_EXAMPLE) UUID teacherId);
+
+    @Operation(operationId = "getCourseContent", summary = "Get a course's content as an enrolled student",
+            description = """
+                    Returns the course with its full curriculum and lesson content for an enrolled student.
+                    The course must be `PUBLISHED` (or `ARCHIVED`); a `DRAFT` course is reported as `404`.
+                    A student who is not enrolled gets `403`. Correct quiz answers are never included.
+
+                    To play a video, open `hlsPlaybackUrl` and send the same `X-Student-Id` header on
+                    playlist requests.""")
+    @ApiResponse(responseCode = "200", description = "The course content.")
+    @ApiResponse(responseCode = "400", ref = REF_BAD_REQUEST)
+    @ApiResponse(responseCode = "403", ref = REF_FORBIDDEN)
+    @ApiResponse(responseCode = "404", ref = REF_NOT_FOUND)
+    ResponseEntity<CourseContentDto> getCourseContent(
+            @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId,
+            @Parameter(in = ParameterIn.HEADER, name = STUDENT_ID_HEADER, description = STUDENT_ID_DESCRIPTION,
+                    required = true, example = STUDENT_ID_EXAMPLE) UUID studentId);
 
     @Operation(operationId = "createThumbnailUploadUrl", summary = "Get a thumbnail upload URL",
             description = """

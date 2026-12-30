@@ -4,6 +4,7 @@ import io.skilled.skilledit.internal.LessonType;
 import io.skilled.skilledit.internal.VideoStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -85,6 +86,7 @@ import java.util.UUID;
         @Column(name = "updated_at")
         private Instant updatedAt;
 
+        @BatchSize(size = 50)
         @OneToMany(mappedBy = "lesson", cascade = CascadeType.ALL, orphanRemoval = true)
         @OrderBy("displayOrder ASC")
         @Builder.Default

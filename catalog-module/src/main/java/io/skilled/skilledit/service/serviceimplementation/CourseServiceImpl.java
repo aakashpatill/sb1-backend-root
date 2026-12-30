@@ -1,5 +1,6 @@
 package io.skilled.skilledit.service.serviceimplementation;
 
+import io.skilled.skilledit.access.CourseAccessPolicy;
 import io.skilled.skilledit.domain.Category;
 import io.skilled.skilledit.domain.Course;
 import io.skilled.skilledit.domain.Lesson;
@@ -8,7 +9,6 @@ import io.skilled.skilledit.dto.request.CreateCourseRequestDto;
 import io.skilled.skilledit.dto.response.CourseResponseDto;
 import io.skilled.skilledit.dto.response.PublishViolation;
 import io.skilled.skilledit.exception.CategoryNotFoundException;
-import io.skilled.skilledit.exception.CourseAccessDeniedException;
 import io.skilled.skilledit.exception.CourseNotFoundException;
 import io.skilled.skilledit.exception.CoursePublishValidationException;
 import io.skilled.skilledit.exception.DuplicateCourseTitleException;
@@ -44,16 +44,19 @@ public class CourseServiceImpl implements CourseService {
     private final CategoryRepository categoryRepository;
     private final CourseMapper courseMapper;
     private final StorageService storageService;
+    private final CourseAccessPolicy courseAccessPolicy;
 
     public CourseServiceImpl(
             CourseRepository courseRepository,
             CategoryRepository categoryRepository,
-            CourseMapper courseMapper, StorageService storageService
+            CourseMapper courseMapper, StorageService storageService,
+            CourseAccessPolicy courseAccessPolicy
     ){
         this.courseRepository = courseRepository;
         this.categoryRepository = categoryRepository;
         this.courseMapper = courseMapper;
         this.storageService = storageService;
+        this.courseAccessPolicy = courseAccessPolicy;
     }
 
 
@@ -141,9 +144,7 @@ public class CourseServiceImpl implements CourseService {
     private Course findOwnedCourse(UUID courseId, UUID teacherId) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new CourseNotFoundException(courseId));
-        if (!course.getTeacherId().equals(teacherId)) {
-            throw new CourseAccessDeniedException(courseId);
-        }
+        courseAccessPolicy.requireOwner(course, teacherId);
         return course;
     }
 

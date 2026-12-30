@@ -70,9 +70,10 @@ public class OpenApiConfig {
                 .servers(List.of(new Server().url(serverUrl).description("Local development")))
                 .tags(List.of(
                         new Tag().name(TAG_CATEGORIES).description("Course categories, in a teacher-defined display order."),
-                        new Tag().name(TAG_COURSES).description("Courses: create, read, publish and unpublish, plus thumbnail upload."),
+                        new Tag().name(TAG_COURSES).description("Courses: create, read, publish and unpublish, thumbnail upload, and the learner view (teacher preview and enrolled students)."),
                         new Tag().name(TAG_SECTIONS).description("The sections that make up a course's curriculum."),
-                        new Tag().name(TAG_VIDEO_LESSONS).description("Video lessons: direct-to-storage upload, then background transcoding.")))
+                        new Tag().name(TAG_VIDEO_LESSONS).description("Video lessons: direct-to-storage upload, then background transcoding."),
+                        new Tag().name(TAG_PLAYBACK).description("HLS playback of video lessons, with the same access rules as the course content.")))
                 .components(components);
     }
 

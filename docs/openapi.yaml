@@ -23,12 +23,16 @@ servers:
 tags:
 - description: "Course categories, in a teacher-defined display order."
   name: Categories
-- description: "Courses: create, read, publish and unpublish, plus thumbnail upload."
+- description: "Courses: create, read, publish and unpublish, thumbnail upload, and\
+    \ the learner view (teacher preview and enrolled students)."
   name: Courses
 - description: The sections that make up a course's curriculum.
   name: Sections
 - description: "Video lessons: direct-to-storage upload, then background transcoding."
   name: Video Lessons
+- description: "HLS playback of video lessons, with the same access rules as the course\
+    \ content."
+  name: Playback
 paths:
   /api/v1/category:
     get:
@@ -281,6 +285,100 @@ paths:
       summary: Get a course
       tags:
       - Courses
+  /api/v1/courses/{courseId}/content:
+    get:
+      description: |-
+        Returns the course with its full curriculum and lesson content for an enrolled student.
+        The course must be `PUBLISHED` (or `ARCHIVED`); a `DRAFT` course is reported as `404`.
+        A student who is not enrolled gets `403`. Correct quiz answers are never included.
+
+        To play a video, open `hlsPlaybackUrl` and send the same `X-Student-Id` header on
+        playlist requests.
+      operationId: getCourseContent
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: ID of the student making the call. Temporary stand-in until authentication
+          is added.
+        example: 00000000-0000-0000-0000-000000000002
+        in: header
+        name: X-Student-Id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseContent"
+          description: The course content.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Get a course's content as an enrolled student
+      tags:
+      - Courses
+  /api/v1/courses/{courseId}/preview:
+    get:
+      description: |-
+        Returns the course with its full curriculum and lesson content, exactly as an enrolled
+        student gets it from `getCourseContent`, but in any status (including `DRAFT`) and with
+        `preview: true`. Only the owning teacher may call it.
+
+        Video lessons that have not finished processing are listed with `available: false`.
+        To play a video, open `hlsPlaybackUrl` and send the same `X-Teacher-Id` header on
+        playlist requests.
+      operationId: previewCourse
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "ID of the teacher making the call. Temporary stand-in until\
+          \ authentication is added: when it is omitted, the default teacher `00000000-0000-0000-0000-000000000001`\
+          \ is used."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Teacher-Id
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseContent"
+          description: The course as a student sees it.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Preview a course as a student
+      tags:
+      - Courses
   /api/v1/courses/{courseId}/publish:
     post:
       description: |-
@@ -479,10 +577,18 @@ paths:
       - Courses
   /api/v1/lessons/{lessonId}/hls/{path}:
     get:
-      description: Serves the HLS playlists of a `READY` video lesson for preview
-        playback. Open `hlsPlaybackUrl` from the sections list in an HLS player. Links
-        to other playlists stay relative to this endpoint; segment links are signed
-        GCS URLs that expire after `gcp.storage.read-url-duration-minutes`. Not cacheable.
+      description: |-
+        Serves the HLS playlists of a `READY` video lesson. Open `hlsPlaybackUrl` (from
+        `previewCourse`, `getCourseContent` or the sections list) in an HLS player.
+
+        Every playlist request must send exactly one of `X-Teacher-Id` (the owning teacher, any
+        course status) or `X-Student-Id` (an enrolled student, published courses only): the same
+        rules as `previewCourse` / `getCourseContent`. In Shaka Player, add the header with a
+        request filter for `MANIFEST` requests only.
+
+        Links to other playlists stay relative to this endpoint; segment links are signed GCS
+        URLs that expire after `gcp.storage.read-url-duration-minutes` and need no header.
+        Not cacheable.
       operationId: getHlsPlaylist
       parameters:
       - description: Lesson ID.
@@ -500,6 +606,22 @@ paths:
         required: true
         schema:
           type: string
+      - description: "ID of the owning teacher, when previewing. Send this or `X-Student-Id`."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Teacher-Id
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - description: ID of an enrolled student. Send this or `X-Teacher-Id`.
+        example: 00000000-0000-0000-0000-000000000002
+        in: header
+        name: X-Student-Id
+        required: false
+        schema:
+          type: string
+          format: uuid
       responses:
         "200":
           content:
@@ -509,6 +631,8 @@ paths:
           description: The playlist.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -877,6 +1001,82 @@ components:
       - status
       - teacherId
       - title
+    CourseContent:
+      type: object
+      description: |-
+        A course as a learner sees it: details plus the full curriculum with lesson content.
+        Returned by `previewCourse` (the owning teacher, any status) and `getCourseContent` (an enrolled
+        student, published courses only); both have the same shape.
+      properties:
+        categoryName:
+          type: string
+          description: "Category name, for display."
+          example: Web Development
+        courseId:
+          type: string
+          format: uuid
+          description: Course ID.
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        description:
+          type: string
+          description: Full description.
+          example: "In this course you will build a complete backend with Spring Boot,\
+            \ PostgreSQL and Docker."
+        preview:
+          type: boolean
+          description: '`true` when the owning teacher is previewing; `false` for
+            a student.'
+          example: true
+        sections:
+          type: array
+          description: Sections in display order.
+          items:
+            $ref: "#/components/schemas/SectionContent"
+        shortDescription:
+          type: string
+          description: One-line summary.
+          example: Build and ship a production-ready REST API.
+        slug:
+          type: string
+          description: URL-safe identifier.
+          example: spring-boot-from-zero-to-production
+        status:
+          $ref: "#/components/schemas/CourseStatus"
+        thumbnailUrl:
+          type: string
+          format: uri
+          description: Short-lived signed URL to view the thumbnail (valid for 60
+            minutes). Absent when the course has no thumbnail.
+          example: https://storage.googleapis.com/skilledit-thumbnails-dev/thumbnails/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg?X-Goog-Signature=...
+        title:
+          type: string
+          description: Course title.
+          example: Spring Boot from Zero to Production
+        totalDurationSeconds:
+          type: integer
+          format: int64
+          description: Sum of the lessons' `durationSeconds`.
+          example: 15840
+        totalLessons:
+          type: integer
+          format: int32
+          description: Number of lessons across all sections.
+          example: 23
+        totalSections:
+          type: integer
+          format: int32
+          description: Number of sections.
+          example: 4
+      required:
+      - courseId
+      - preview
+      - sections
+      - slug
+      - status
+      - title
+      - totalDurationSeconds
+      - totalLessons
+      - totalSections
     CourseStatus:
       type: string
       description: |-
@@ -990,6 +1190,70 @@ components:
       required:
       - field
       - message
+    LessonContent:
+      type: object
+      description: |-
+        A lesson as a learner sees it. Only the content field for its `lessonType` is set:
+        `hlsPlaybackUrl` (VIDEO), `bodyText` (TEXT), `youtubeUrl` (YOUTUBE) or `quizQuestions` (QUIZ).
+      properties:
+        available:
+          type: boolean
+          description: "`false` when the content cannot be shown yet: a VIDEO lesson\
+            \ whose video has not finished processing."
+          example: true
+        bodyText:
+          type: string
+          description: Lesson text. TEXT lessons only.
+          example: Download the JDK from ...
+        displayOrder:
+          type: integer
+          format: int32
+          description: Position within the section (1-based).
+          example: 1
+        durationSeconds:
+          type: integer
+          format: int32
+          description: "Lesson length in seconds, when known."
+          example: 754
+        hlsPlaybackUrl:
+          type: string
+          description: "HLS playlist URL, relative to the API host. VIDEO lessons\
+            \ that are `available` only. Requests to it must send the same `X-Teacher-Id`\
+            \ or `X-Student-Id` header as this call."
+          example: /api/v1/lessons/1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0/hls/master.m3u8
+        isPreview:
+          type: boolean
+          description: Whether the lesson is a free preview.
+          example: false
+        lessonId:
+          type: string
+          format: uuid
+          description: Lesson ID.
+          example: 1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0
+        lessonType:
+          $ref: "#/components/schemas/LessonType"
+        quizQuestions:
+          type: array
+          description: Quiz questions in display order. QUIZ lessons only; correct
+            answers are not included.
+          items:
+            $ref: "#/components/schemas/QuizQuestionContent"
+        title:
+          type: string
+          description: Lesson title.
+          example: Installing the JDK
+        youtubeUrl:
+          type: string
+          format: uri
+          description: YouTube video URL. YOUTUBE lessons only.
+          example: https://www.youtube.com/watch?v=dQw4w9WgXcQ
+      required:
+      - available
+      - displayOrder
+      - isPreview
+      - lessonId
+      - lessonType
+      - title
     LessonSummary:
       type: object
       description: A lesson inside a section.
@@ -1169,6 +1433,59 @@ components:
       required:
       - code
       - message
+    QuizOptionContent:
+      type: object
+      description: One answer option. Whether it is correct is not exposed.
+      properties:
+        optionId:
+          type: string
+          format: uuid
+          description: Option ID.
+          example: 8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+        optionText:
+          type: string
+          description: Option text.
+          example: final
+      required:
+      - optionId
+      - optionText
+    QuizQuestionContent:
+      type: object
+      description: "A quiz question as a learner sees it, without the correct answer."
+      properties:
+        displayOrder:
+          type: integer
+          format: int32
+          description: Position within the quiz (1-based).
+          example: 1
+        options:
+          type: array
+          description: Answer options. Empty for OPEN_ENDED.
+          items:
+            $ref: "#/components/schemas/QuizOptionContent"
+        questionId:
+          type: string
+          format: uuid
+          description: Question ID.
+          example: 5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a
+        questionText:
+          type: string
+          description: Question text.
+          example: Which keyword declares a constant in Java?
+        questionType:
+          type: string
+          description: Question type.
+          enum:
+          - MCQ
+          - TRUE_FALSE
+          - OPEN_ENDED
+          example: MCQ
+      required:
+      - displayOrder
+      - options
+      - questionId
+      - questionText
+      - questionType
     Section:
       type: object
       description: "A section of a course's curriculum, with its lessons."
@@ -1216,6 +1533,34 @@ components:
       required:
       - courseId
       - displayOrder
+      - sectionId
+      - title
+    SectionContent:
+      type: object
+      description: A section of the curriculum as a learner sees it.
+      properties:
+        displayOrder:
+          type: integer
+          format: int32
+          description: Position within the course (1-based).
+          example: 1
+        lessons:
+          type: array
+          description: Lessons in display order.
+          items:
+            $ref: "#/components/schemas/LessonContent"
+        sectionId:
+          type: string
+          format: uuid
+          description: Section ID.
+          example: 9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f
+        title:
+          type: string
+          description: Section title.
+          example: Getting Started
+      required:
+      - displayOrder
+      - lessons
       - sectionId
       - title
     ThumbnailUploadUrl:

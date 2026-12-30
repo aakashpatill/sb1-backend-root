@@ -25,6 +25,12 @@ public final class OpenApiComponents {
     public static final String TEACHER_ID_DESCRIPTION = "ID of the teacher making the call. Temporary stand-in until "
             + "authentication is added: when it is omitted, the default teacher `" + TEACHER_ID_EXAMPLE + "` is used.";
 
+    // X-Student-Id header, the student counterpart of X-Teacher-Id. Required where it is used.
+    public static final String STUDENT_ID_HEADER = "X-Student-Id";
+    public static final String STUDENT_ID_EXAMPLE = "00000000-0000-0000-0000-000000000002";
+    public static final String STUDENT_ID_DESCRIPTION = "ID of the student making the call. Temporary stand-in until "
+            + "authentication is added.";
+
     // Responses
     public static final String BAD_REQUEST = "BadRequest";
     public static final String VALIDATION_FAILED = "ValidationFailed";

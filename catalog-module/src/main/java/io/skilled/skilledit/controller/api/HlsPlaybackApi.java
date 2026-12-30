@@ -2,6 +2,7 @@ package io.skilled.skilledit.controller.api;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -19,16 +20,31 @@ public interface HlsPlaybackApi {
     String HLS_MEDIA_TYPE = "application/vnd.apple.mpegurl";
 
     @Operation(operationId = "getHlsPlaylist", summary = "Get a lesson's HLS playlist",
-            description = "Serves the HLS playlists of a `READY` video lesson for preview playback. "
-                    + "Open `hlsPlaybackUrl` from the sections list in an HLS player. Links to other playlists stay "
-                    + "relative to this endpoint; segment links are signed GCS URLs that expire after "
-                    + "`gcp.storage.read-url-duration-minutes`. Not cacheable.")
+            description = """
+                    Serves the HLS playlists of a `READY` video lesson. Open `hlsPlaybackUrl` (from
+                    `previewCourse`, `getCourseContent` or the sections list) in an HLS player.
+
+                    Every playlist request must send exactly one of `X-Teacher-Id` (the owning teacher, any
+                    course status) or `X-Student-Id` (an enrolled student, published courses only): the same
+                    rules as `previewCourse` / `getCourseContent`. In Shaka Player, add the header with a
+                    request filter for `MANIFEST` requests only.
+
+                    Links to other playlists stay relative to this endpoint; segment links are signed GCS
+                    URLs that expire after `gcp.storage.read-url-duration-minutes` and need no header.
+                    Not cacheable.""")
     @ApiResponse(responseCode = "200", description = "The playlist.",
             content = @Content(mediaType = HLS_MEDIA_TYPE, schema = @Schema(type = "string")))
     @ApiResponse(responseCode = "400", ref = REF_BAD_REQUEST)
+    @ApiResponse(responseCode = "403", ref = REF_FORBIDDEN)
     @ApiResponse(responseCode = "404", ref = REF_NOT_FOUND)
     ResponseEntity<String> getPlaylist(
             @Parameter(description = "Lesson ID.", example = "1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0") UUID lessonId,
             @Parameter(description = "Playlist path inside the lesson's HLS folder.", example = "master.m3u8")
-            String path);
+            String path,
+            @Parameter(in = ParameterIn.HEADER, name = TEACHER_ID_HEADER,
+                    description = "ID of the owning teacher, when previewing. Send this or `X-Student-Id`.",
+                    example = TEACHER_ID_EXAMPLE) UUID teacherId,
+            @Parameter(in = ParameterIn.HEADER, name = STUDENT_ID_HEADER,
+                    description = "ID of an enrolled student. Send this or `X-Teacher-Id`.",
+                    example = STUDENT_ID_EXAMPLE) UUID studentId);
 }

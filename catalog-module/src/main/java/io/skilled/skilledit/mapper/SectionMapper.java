@@ -5,8 +5,6 @@ import io.skilled.skilledit.domain.Section;
 import io.skilled.skilledit.dto.request.CreateSectionRequestDto;
 import io.skilled.skilledit.dto.response.LessonSummaryDto;
 import io.skilled.skilledit.dto.response.SectionResponseDto;
-import io.skilled.skilledit.internal.LessonType;
-import io.skilled.skilledit.internal.VideoStatus;
 import io.skilled.skilledit.service.serviceinterface.HlsPlaybackService;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -32,14 +30,8 @@ public interface SectionMapper {
     @Mapping(target = "hlsPlaybackUrl", expression = "java(hlsPlaybackUrl(lesson))")
     LessonSummaryDto toLessonDto(Lesson lesson);
 
-    /** Preview playlist URL, only for video lessons that finished transcoding. */
+    /** Playlist URL, only for video lessons that finished transcoding. */
     default String hlsPlaybackUrl(Lesson lesson) {
-        if (lesson.getLessonType() != LessonType.VIDEO
-                || lesson.getVideoStatus() != VideoStatus.READY
-                || lesson.getHlsManifestUrl() == null
-                || lesson.getHlsManifestUrl().isBlank()) {
-            return null;
-        }
-        return HlsPlaybackService.playbackPath(lesson.getLessonId());
+        return HlsPlaybackService.playbackPathIfPlayable(lesson);
     }
 }

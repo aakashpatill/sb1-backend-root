@@ -2,10 +2,11 @@ package io.skilled.skilledit.service.serviceimplementation;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import io.skilled.skilledit.access.CourseAccessPolicy;
+import io.skilled.skilledit.access.CourseViewer;
+import io.skilled.skilledit.domain.Course;
 import io.skilled.skilledit.domain.Lesson;
 import io.skilled.skilledit.exception.LessonNotFoundException;
-import io.skilled.skilledit.internal.LessonType;
-import io.skilled.skilledit.internal.VideoStatus;
 import io.skilled.skilledit.properties.GcpStorageProperties;
 import io.skilled.skilledit.repository.LessonRepository;
 import io.skilled.skilledit.service.serviceinterface.HlsPlaybackService;
@@ -31,6 +32,7 @@ public class HlsPlaybackServiceImpl implements HlsPlaybackService {
 
     private final LessonRepository lessonRepository;
     private final VideoStorageService videoStorageService;
+    private final CourseAccessPolicy courseAccessPolicy;
 
     /**
      * Rendered playlists keyed by lessonId:path, shared by every viewer. Signed URLs inside last
@@ -40,9 +42,11 @@ public class HlsPlaybackServiceImpl implements HlsPlaybackService {
 
     public HlsPlaybackServiceImpl(LessonRepository lessonRepository,
                                   VideoStorageService videoStorageService,
+                                  CourseAccessPolicy courseAccessPolicy,
                                   GcpStorageProperties gcpStorageProperties) {
         this.lessonRepository = lessonRepository;
         this.videoStorageService = videoStorageService;
+        this.courseAccessPolicy = courseAccessPolicy;
 
         GcpStorageProperties.StorageConfig storage = gcpStorageProperties.getStorage();
         if (storage.getHlsPlaylistCacheMinutes() >= storage.getReadUrlDurationMinutes()) {
@@ -56,8 +60,12 @@ public class HlsPlaybackServiceImpl implements HlsPlaybackService {
     }
 
     @Override
-    public String renderPlaylist(UUID lessonId, String relativePath) {
+    public String renderPlaylist(UUID lessonId, String relativePath, CourseViewer viewer) {
         String path = validatePlaylistPath(relativePath);
+        // Checked on every request, before the cache: the cache is shared by all viewers of the lesson.
+        Course course = lessonRepository.findCourseByLessonId(lessonId)
+                .orElseThrow(() -> new LessonNotFoundException(lessonId));
+        courseAccessPolicy.requireCanView(course, viewer);
         // get(key, loader) runs the loader once per key: a burst of viewers signs a playlist only once.
         // Exceptions are not cached, so a lesson that becomes READY later is picked up on the next call.
         return playlistCache.get(lessonId + ":" + path, key -> load(lessonId, path));
@@ -65,7 +73,7 @@ public class HlsPlaybackServiceImpl implements HlsPlaybackService {
 
     private String load(UUID lessonId, String path) {
         Lesson lesson = lessonRepository.findById(lessonId)
-                .filter(HlsPlaybackServiceImpl::isPlayable)
+                .filter(HlsPlaybackService::isPlayable)
                 .orElseThrow(() -> new LessonNotFoundException(lessonId));
 
         String manifestKey = lesson.getHlsManifestUrl();
@@ -164,12 +172,5 @@ public class HlsPlaybackServiceImpl implements HlsPlaybackService {
         if (query >= 0) cut = Math.min(cut, query);
         if (fragment >= 0) cut = Math.min(cut, fragment);
         return uri.substring(0, cut);
-    }
-
-    private static boolean isPlayable(Lesson lesson) {
-        return lesson.getLessonType() == LessonType.VIDEO
-                && lesson.getVideoStatus() == VideoStatus.READY
-                && lesson.getHlsManifestUrl() != null
-                && lesson.getHlsManifestUrl().contains("/");
     }
 }

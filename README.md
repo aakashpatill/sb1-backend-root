@@ -47,15 +47,42 @@ npx @stoplight/spectral-cli lint docs/openapi.yaml
 The test needs Docker (Testcontainers) and the local GCP key, like the other app-runner tests. It also fails
 if an operation has no `operationId`, summary, description, tag or `500` response.
 
-## HLS preview playback
+## Course content: teacher preview and enrolled students
 
-`GET /api/v1/courses/{courseId}/sections` returns `hlsPlaybackUrl` for every `READY` video lesson, e.g.
+| Endpoint | Who | Course status |
+|---|---|---|
+| `GET /api/v1/courses/{courseId}/preview` (header `X-Teacher-Id`) | The owning teacher | Any (`DRAFT` included) |
+| `GET /api/v1/courses/{courseId}/content` (header `X-Student-Id`) | An enrolled student | `PUBLISHED` or `ARCHIVED`; `DRAFT` is `404` |
+
+Both return the same `CourseContent` body (`preview` is `true` for the teacher), so the preview shows exactly what a
+student will see. Correct quiz answers, video status and transcode errors are never included. The rules live in
+`CourseAccessPolicy`; enrollment is looked up through the `EnrollmentChecker` interface. Until enrollment-module
+provides one, nobody is enrolled: set `CATALOG_DEV_ALLOW_ALL_ENROLLMENTS=true` locally to try the student view.
+
+## HLS playback
+
+`hlsPlaybackUrl` (in the course content and the sections list) is set for every `READY` video lesson, e.g.
 `/api/v1/lessons/{lessonId}/hls/master.m3u8`. The backend serves the `.m3u8` playlists from the private HLS bucket
 and replaces each segment link with a signed GCS URL, so the player downloads segments directly from GCS.
 Rendered playlists are cached for `gcp.storage.hls-playlist-cache-minutes` (default 10), which must stay below
 `gcp.storage.read-url-duration-minutes` (default 60).
 
-hls.js fetches segments with XHR, so the HLS bucket needs a CORS rule for the frontend origin (one-off setup):
+Every playlist request must send `X-Teacher-Id` or `X-Student-Id`, and is checked with the same rules as the
+course content, even when the playlist is cached. With Shaka Player, add the header to manifest requests only:
+segment URLs are already signed, and a custom header there would trigger a CORS preflight that GCS rejects.
+
+```js
+player.getNetworkingEngine().registerRequestFilter((type, request) => {
+  if (type === shaka.net.NetworkingEngine.RequestType.MANIFEST) {
+    request.headers['X-Student-Id'] = studentId; // X-Teacher-Id when previewing
+  }
+});
+```
+
+Signed segment URLs expire after `read-url-duration-minutes`. For VOD, Shaka does not re-fetch the playlist, so
+after a long pause the frontend should handle the player `error` event with `player.load(url, video.currentTime)`.
+
+Shaka fetches segments cross-origin, so the HLS bucket needs a CORS rule for the frontend origin (one-off setup):
 
 ```bash
 cat > cors.json <<'JSON'
@@ -65,3 +92,18 @@ gcloud storage buckets update gs://skilledit-hls-videos-dev --cors-file=cors.jso
 ```
 
 Add your deployed frontend origins to `origin` as needed.
+
+### Why a proxy and not a public HLS bucket
+
+| Concern | Proxy + signed segments (chosen) | Public bucket |
+|---|---|---|
+| Access control | Checked on every playlist request | None: anyone with the URL can watch |
+| Revoking access (unenroll, unpublish) | Immediate for playlists; issued segment URLs expire within 60 min | Not possible without moving the objects |
+| Draft videos during teacher preview | Private | Public before launch |
+| Backend load | Small: text playlists only, cached; video bytes come from GCS | None |
+| Startup latency | One extra backend round trip per playlist | Lowest |
+| GCS egress cost | Same | Same |
+| Bucket hygiene | Bucket stays private | Public access prevention must be turned off |
+
+For paid courses, access control decides it. A public bucket only makes sense for content meant to be free,
+and that can still go through the proxy. A CDN with signed cookies is the next step when traffic needs it.

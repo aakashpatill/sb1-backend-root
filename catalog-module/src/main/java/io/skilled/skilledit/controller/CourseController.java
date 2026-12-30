@@ -1,9 +1,12 @@
 package io.skilled.skilledit.controller;
 
+import io.skilled.skilledit.access.CourseViewer;
 import io.skilled.skilledit.controller.api.CourseApi;
 import io.skilled.skilledit.dto.request.CreateCourseRequestDto;
+import io.skilled.skilledit.dto.response.CourseContentDto;
 import io.skilled.skilledit.dto.response.CourseResponseDto;
 import io.skilled.skilledit.dto.response.UploadUrlResponse;
+import io.skilled.skilledit.service.serviceinterface.CourseContentService;
 import io.skilled.skilledit.service.serviceinterface.CourseService;
 import io.skilled.skilledit.service.serviceinterface.StorageService;
 import jakarta.validation.Valid;
@@ -22,10 +25,13 @@ public class CourseController implements CourseApi {
 
     private final CourseService courseService;
     private final StorageService storageService;
+    private final CourseContentService courseContentService;
 
-    public CourseController(CourseService courseService, StorageService storageService){
+    public CourseController(CourseService courseService, StorageService storageService,
+                            CourseContentService courseContentService){
         this.courseService = courseService;
         this.storageService = storageService;
+        this.courseContentService = courseContentService;
     }
 
     @Override
@@ -63,6 +69,27 @@ public class CourseController implements CourseApi {
     public ResponseEntity<CourseResponseDto> getCourseById(@PathVariable UUID courseId){
         CourseResponseDto response = courseService.getCourseById(courseId);
         return ResponseEntity.ok(response);
+    }
+
+    /** The owning teacher sees the course exactly as an enrolled student will, in any status. */
+    @Override
+    @GetMapping("/{courseId}/preview")
+    public ResponseEntity<CourseContentDto> previewCourse(
+            @PathVariable UUID courseId,
+            @RequestHeader(name = "X-Teacher-Id", required = false) UUID teacherId
+    ) {
+        CourseViewer viewer = CourseViewer.teacher(resolveTeacherId(teacherId));
+        return ResponseEntity.ok(courseContentService.getCourseContent(courseId, viewer));
+    }
+
+    /** An enrolled student's view of a published course. */
+    @Override
+    @GetMapping("/{courseId}/content")
+    public ResponseEntity<CourseContentDto> getCourseContent(
+            @PathVariable UUID courseId,
+            @RequestHeader(name = "X-Student-Id") UUID studentId
+    ) {
+        return ResponseEntity.ok(courseContentService.getCourseContent(courseId, CourseViewer.student(studentId)));
     }
 
     @Override

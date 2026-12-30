@@ -2,6 +2,7 @@ package io.skilled.skilledit.domain;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -38,6 +39,7 @@ public class Section {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    @BatchSize(size = 50)
     @OneToMany(mappedBy = "section", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("displayOrder ASC")
     @Builder.Default

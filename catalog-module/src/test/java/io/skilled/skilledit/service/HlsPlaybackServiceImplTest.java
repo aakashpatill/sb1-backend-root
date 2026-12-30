@@ -1,7 +1,13 @@
 package io.skilled.skilledit.service;
 
+import io.skilled.skilledit.access.CourseAccessPolicy;
+import io.skilled.skilledit.access.CourseViewer;
+import io.skilled.skilledit.domain.Course;
 import io.skilled.skilledit.domain.Lesson;
+import io.skilled.skilledit.exception.CourseAccessDeniedException;
+import io.skilled.skilledit.exception.CourseNotFoundException;
 import io.skilled.skilledit.exception.LessonNotFoundException;
+import io.skilled.skilledit.internal.CourseStatus;
 import io.skilled.skilledit.internal.LessonType;
 import io.skilled.skilledit.internal.VideoStatus;
 import io.skilled.skilledit.properties.GcpStorageProperties;
@@ -33,6 +39,8 @@ import static org.mockito.Mockito.when;
 class HlsPlaybackServiceImplTest {
 
     private static final UUID LESSON_ID = UUID.randomUUID();
+    private static final UUID TEACHER_ID = UUID.randomUUID();
+    private static final CourseViewer OWNER = CourseViewer.teacher(TEACHER_ID);
     private static final String BASE = "c/s/" + LESSON_ID + "/";
 
     private static final String MASTER = """
@@ -59,10 +67,15 @@ class HlsPlaybackServiceImplTest {
 
     private HlsPlaybackServiceImpl service;
     private Lesson lesson;
+    private Course course;
+    private boolean enrolled;
 
     @BeforeEach
     void setUp() {
-        service = new HlsPlaybackServiceImpl(lessonRepository, videoStorageService, new GcpStorageProperties());
+        service = new HlsPlaybackServiceImpl(lessonRepository, videoStorageService,
+                new CourseAccessPolicy((studentId, courseId) -> enrolled), new GcpStorageProperties());
+        course = Course.builder().courseId(UUID.randomUUID()).teacherId(TEACHER_ID).status(CourseStatus.DRAFT).build();
+        lenient().when(lessonRepository.findCourseByLessonId(LESSON_ID)).thenReturn(Optional.of(course));
         lesson = Lesson.builder().lessonId(LESSON_ID).lessonType(LessonType.VIDEO)
                 .videoStatus(VideoStatus.READY).hlsManifestUrl(BASE + "master.m3u8").build();
         lenient().when(lessonRepository.findById(LESSON_ID)).thenReturn(Optional.of(lesson));
@@ -74,7 +87,7 @@ class HlsPlaybackServiceImplTest {
     void masterPlaylistKeepsPlaylistLinksRelative() {
         when(videoStorageService.readHlsObject(BASE + "master.m3u8")).thenReturn(bytes(MASTER));
 
-        String rendered = service.renderPlaylist(LESSON_ID, "/master.m3u8");
+        String rendered = service.renderPlaylist(LESSON_ID, "/master.m3u8", OWNER);
 
         assertThat(rendered).isEqualTo(MASTER);
         verify(videoStorageService, never()).signHlsReadUrl(anyString());
@@ -84,7 +97,7 @@ class HlsPlaybackServiceImplTest {
     void variantPlaylistSignsSegmentsAndInitSegment() {
         when(videoStorageService.readHlsObject(BASE + "720p/index.m3u8")).thenReturn(bytes(VARIANT));
 
-        String rendered = service.renderPlaylist(LESSON_ID, "/720p/index.m3u8");
+        String rendered = service.renderPlaylist(LESSON_ID, "/720p/index.m3u8", OWNER);
 
         assertThat(rendered)
                 .contains("#EXT-X-MAP:URI=\"https://signed/" + BASE + "720p/init.mp4\"")
@@ -98,8 +111,8 @@ class HlsPlaybackServiceImplTest {
     void secondRequestIsServedFromCache() {
         when(videoStorageService.readHlsObject(BASE + "720p/index.m3u8")).thenReturn(bytes(VARIANT));
 
-        String first = service.renderPlaylist(LESSON_ID, "/720p/index.m3u8");
-        String second = service.renderPlaylist(LESSON_ID, "720p/index.m3u8");
+        String first = service.renderPlaylist(LESSON_ID, "/720p/index.m3u8", OWNER);
+        String second = service.renderPlaylist(LESSON_ID, "720p/index.m3u8", OWNER);
 
         assertThat(second).isEqualTo(first);
         verify(videoStorageService, times(1)).readHlsObject(BASE + "720p/index.m3u8");
@@ -110,7 +123,7 @@ class HlsPlaybackServiceImplTest {
     @ParameterizedTest
     @ValueSource(strings = {"/../other/master.m3u8", "/720p/seg_000.ts", "/", "/a\\b.m3u8", "/720p//index.m3u8"})
     void rejectsPathsOutsideLessonOrNotPlaylists(String path) {
-        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, path))
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, path, OWNER))
                 .isInstanceOf(IllegalArgumentException.class);
         verify(videoStorageService, never()).readHlsObject(anyString());
     }
@@ -119,7 +132,7 @@ class HlsPlaybackServiceImplTest {
     void lessonNotReadyIsNotFound() {
         lesson.setVideoStatus(VideoStatus.PROCESSING);
 
-        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8"))
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", OWNER))
                 .isInstanceOf(LessonNotFoundException.class);
     }
 
@@ -128,7 +141,7 @@ class HlsPlaybackServiceImplTest {
         when(videoStorageService.readHlsObject(BASE + "master.m3u8"))
                 .thenReturn(bytes("#EXTM3U\n#EXTINF:6.0,\n../../../secret.ts\n"));
 
-        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8"))
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", OWNER))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -138,8 +151,43 @@ class HlsPlaybackServiceImplTest {
         props.getStorage().setHlsPlaylistCacheMinutes(60);
         props.getStorage().setReadUrlDurationMinutes(60);
 
-        assertThatThrownBy(() -> new HlsPlaybackServiceImpl(lessonRepository, videoStorageService, props))
+        assertThatThrownBy(() -> new HlsPlaybackServiceImpl(lessonRepository, videoStorageService,
+                new CourseAccessPolicy((studentId, courseId) -> true), props))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void accessIsCheckedEvenWhenPlaylistIsCached() {
+        when(videoStorageService.readHlsObject(BASE + "master.m3u8")).thenReturn(bytes(MASTER));
+        service.renderPlaylist(LESSON_ID, "/master.m3u8", OWNER);
+
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.teacher(UUID.randomUUID())))
+                .isInstanceOf(CourseAccessDeniedException.class);
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.student(UUID.randomUUID())))
+                .isInstanceOf(CourseNotFoundException.class); // course is still a draft
+        course.setStatus(CourseStatus.PUBLISHED);
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.student(UUID.randomUUID())))
+                .isInstanceOf(CourseAccessDeniedException.class); // not enrolled
+        verify(videoStorageService, times(1)).readHlsObject(BASE + "master.m3u8");
+    }
+
+    @Test
+    void enrolledStudentCanPlayPublishedCourse() {
+        course.setStatus(CourseStatus.PUBLISHED);
+        enrolled = true;
+        when(videoStorageService.readHlsObject(BASE + "master.m3u8")).thenReturn(bytes(MASTER));
+
+        assertThat(service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.student(UUID.randomUUID())))
+                .isEqualTo(MASTER);
+    }
+
+    @Test
+    void unknownLessonIsNotFound() {
+        UUID unknown = UUID.randomUUID();
+        when(lessonRepository.findCourseByLessonId(unknown)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.renderPlaylist(unknown, "/master.m3u8", OWNER))
+                .isInstanceOf(LessonNotFoundException.class);
     }
 
     private static byte[] bytes(String s) {
