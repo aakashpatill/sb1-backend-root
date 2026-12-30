@@ -5,7 +5,7 @@ import io.skilled.skilledit.dto.response.CourseContentDto;
 
 import java.util.UUID;
 
-/** The learner view of a course, shared by teacher preview and enrolled students. */
+/** The learner view of a course, shared by instructor preview and enrolled learners. */
 public interface CourseContentService {
 
     /**

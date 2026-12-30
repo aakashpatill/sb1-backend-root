@@ -24,8 +24,8 @@ public interface HlsPlaybackApi {
                     Serves the HLS playlists of a `READY` video lesson. Open `hlsPlaybackUrl` (from
                     `previewCourse`, `getCourseContent` or the sections list) in an HLS player.
 
-                    Every playlist request must send exactly one of `X-Teacher-Id` (the owning teacher, any
-                    course status) or `X-Student-Id` (an enrolled student, published courses only): the same
+                    Every playlist request must send exactly one of `X-Instructor-Id` (the owning instructor, any
+                    course status) or `X-Learner-Id` (an enrolled learner, published courses only): the same
                     rules as `previewCourse` / `getCourseContent`. In Shaka Player, add the header with a
                     request filter for `MANIFEST` requests only.
 
@@ -41,10 +41,10 @@ public interface HlsPlaybackApi {
             @Parameter(description = "Lesson ID.", example = "1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0") UUID lessonId,
             @Parameter(description = "Playlist path inside the lesson's HLS folder.", example = "master.m3u8")
             String path,
-            @Parameter(in = ParameterIn.HEADER, name = TEACHER_ID_HEADER,
-                    description = "ID of the owning teacher, when previewing. Send this or `X-Student-Id`.",
-                    example = TEACHER_ID_EXAMPLE) UUID teacherId,
-            @Parameter(in = ParameterIn.HEADER, name = STUDENT_ID_HEADER,
-                    description = "ID of an enrolled student. Send this or `X-Teacher-Id`.",
-                    example = STUDENT_ID_EXAMPLE) UUID studentId);
+            @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER,
+                    description = "ID of the owning instructor, when previewing. Send this or `X-Learner-Id`.",
+                    example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId,
+            @Parameter(in = ParameterIn.HEADER, name = LEARNER_ID_HEADER,
+                    description = "ID of an enrolled learner. Send this or `X-Instructor-Id`.",
+                    example = LEARNER_ID_EXAMPLE) UUID learnerId);
 }

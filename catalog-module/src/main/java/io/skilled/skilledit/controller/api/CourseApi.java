@@ -22,7 +22,7 @@ public interface CourseApi {
 
     @Operation(operationId = "createCourse", summary = "Create a course",
             description = """
-                    Creates a course in `DRAFT` status, owned by the calling teacher.
+                    Creates a course in `DRAFT` status, owned by the calling instructor.
 
                     To attach a thumbnail, first upload it with `createThumbnailUploadUrl`, then send its
                     `objectPath` as `thumbnailUrl`. Titles are unique, ignoring case.""")
@@ -33,8 +33,8 @@ public interface CourseApi {
     ResponseEntity<CourseResponseDto> createCourse(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "The course to create.", required = true)
             CreateCourseRequestDto requestDto,
-            @Parameter(in = ParameterIn.HEADER, name = TEACHER_ID_HEADER, description = TEACHER_ID_DESCRIPTION,
-                    example = TEACHER_ID_EXAMPLE) UUID teacherId);
+            @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER, description = INSTRUCTOR_ID_DESCRIPTION,
+                    example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
 
     @Operation(operationId = "publishCourse", summary = "Publish a course",
             description = """
@@ -50,8 +50,8 @@ public interface CourseApi {
     @ApiResponse(responseCode = "409", ref = REF_PUBLISH_VALIDATION_FAILED)
     ResponseEntity<CourseResponseDto> publishCourse(
             @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId,
-            @Parameter(in = ParameterIn.HEADER, name = TEACHER_ID_HEADER, description = TEACHER_ID_DESCRIPTION,
-                    example = TEACHER_ID_EXAMPLE) UUID teacherId);
+            @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER, description = INSTRUCTOR_ID_DESCRIPTION,
+                    example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
 
     @Operation(operationId = "unpublishCourse", summary = "Unpublish a course",
             description = "Moves a `PUBLISHED` course back to `DRAFT`. Unpublishing a draft changes nothing and returns it. "
@@ -63,8 +63,8 @@ public interface CourseApi {
     @ApiResponse(responseCode = "409", ref = REF_CONFLICT)
     ResponseEntity<CourseResponseDto> unpublishCourse(
             @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId,
-            @Parameter(in = ParameterIn.HEADER, name = TEACHER_ID_HEADER, description = TEACHER_ID_DESCRIPTION,
-                    example = TEACHER_ID_EXAMPLE) UUID teacherId);
+            @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER, description = INSTRUCTOR_ID_DESCRIPTION,
+                    example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
 
     @Operation(operationId = "getCourse", summary = "Get a course",
             description = "Returns one course by its ID, in any status. `thumbnailUrl` is a fresh signed URL valid for 60 minutes.")
@@ -74,31 +74,31 @@ public interface CourseApi {
     ResponseEntity<CourseResponseDto> getCourseById(
             @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId);
 
-    @Operation(operationId = "previewCourse", summary = "Preview a course as a student",
+    @Operation(operationId = "previewCourse", summary = "Preview a course as a learner",
             description = """
                     Returns the course with its full curriculum and lesson content, exactly as an enrolled
-                    student gets it from `getCourseContent`, but in any status (including `DRAFT`) and with
-                    `preview: true`. Only the owning teacher may call it.
+                    learner gets it from `getCourseContent`, but in any status (including `DRAFT`) and with
+                    `preview: true`. Only the owning instructor may call it.
 
                     Video lessons that have not finished processing are listed with `available: false`.
-                    To play a video, open `hlsPlaybackUrl` and send the same `X-Teacher-Id` header on
+                    To play a video, open `hlsPlaybackUrl` and send the same `X-Instructor-Id` header on
                     playlist requests.""")
-    @ApiResponse(responseCode = "200", description = "The course as a student sees it.")
+    @ApiResponse(responseCode = "200", description = "The course as a learner sees it.")
     @ApiResponse(responseCode = "400", ref = REF_BAD_REQUEST)
     @ApiResponse(responseCode = "403", ref = REF_FORBIDDEN)
     @ApiResponse(responseCode = "404", ref = REF_NOT_FOUND)
     ResponseEntity<CourseContentDto> previewCourse(
             @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId,
-            @Parameter(in = ParameterIn.HEADER, name = TEACHER_ID_HEADER, description = TEACHER_ID_DESCRIPTION,
-                    example = TEACHER_ID_EXAMPLE) UUID teacherId);
+            @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER, description = INSTRUCTOR_ID_DESCRIPTION,
+                    example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
 
-    @Operation(operationId = "getCourseContent", summary = "Get a course's content as an enrolled student",
+    @Operation(operationId = "getCourseContent", summary = "Get a course's content as an enrolled learner",
             description = """
-                    Returns the course with its full curriculum and lesson content for an enrolled student.
+                    Returns the course with its full curriculum and lesson content for an enrolled learner.
                     The course must be `PUBLISHED` (or `ARCHIVED`); a `DRAFT` course is reported as `404`.
-                    A student who is not enrolled gets `403`. Correct quiz answers are never included.
+                    A learner who is not enrolled gets `403`. Correct quiz answers are never included.
 
-                    To play a video, open `hlsPlaybackUrl` and send the same `X-Student-Id` header on
+                    To play a video, open `hlsPlaybackUrl` and send the same `X-Learner-Id` header on
                     playlist requests.""")
     @ApiResponse(responseCode = "200", description = "The course content.")
     @ApiResponse(responseCode = "400", ref = REF_BAD_REQUEST)
@@ -106,8 +106,8 @@ public interface CourseApi {
     @ApiResponse(responseCode = "404", ref = REF_NOT_FOUND)
     ResponseEntity<CourseContentDto> getCourseContent(
             @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId,
-            @Parameter(in = ParameterIn.HEADER, name = STUDENT_ID_HEADER, description = STUDENT_ID_DESCRIPTION,
-                    required = true, example = STUDENT_ID_EXAMPLE) UUID studentId);
+            @Parameter(in = ParameterIn.HEADER, name = LEARNER_ID_HEADER, description = LEARNER_ID_DESCRIPTION,
+                    required = true, example = LEARNER_ID_EXAMPLE) UUID learnerId);
 
     @Operation(operationId = "createThumbnailUploadUrl", summary = "Get a thumbnail upload URL",
             description = """

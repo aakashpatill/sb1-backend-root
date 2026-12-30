@@ -62,7 +62,7 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional
-    public CourseResponseDto createCourse(CreateCourseRequestDto requestDto, UUID teacherId) {
+    public CourseResponseDto createCourse(CreateCourseRequestDto requestDto, UUID instructorId) {
 
 
 
@@ -83,7 +83,7 @@ public class CourseServiceImpl implements CourseService {
         // 3. Map Dto to entity
         Course course = courseMapper.toEntity(requestDto);
         course.setThumbnailUrl(normalisedThumbnailPath);
-        course.setTeacherId(teacherId);
+        course.setInstructorId(instructorId);
         course.setCategory(category);
         course.setStatus(CourseStatus.DRAFT);
         course.setSlug(generateUniqueSlug(requestDto.title()));
@@ -106,8 +106,8 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional
-    public CourseResponseDto publishCourse(UUID courseId, UUID teacherId) {
-        Course course = findOwnedCourse(courseId, teacherId);
+    public CourseResponseDto publishCourse(UUID courseId, UUID instructorId) {
+        Course course = findOwnedCourse(courseId, instructorId);
         rejectIfArchived(course, "published");
         if (course.getStatus() == CourseStatus.PUBLISHED) {
             return courseMapper.toDto(course);
@@ -127,8 +127,8 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional
-    public CourseResponseDto unpublishCourse(UUID courseId, UUID teacherId) {
-        Course course = findOwnedCourse(courseId, teacherId);
+    public CourseResponseDto unpublishCourse(UUID courseId, UUID instructorId) {
+        Course course = findOwnedCourse(courseId, instructorId);
         rejectIfArchived(course, "unpublished");
         if (course.getStatus() == CourseStatus.DRAFT) {
             return courseMapper.toDto(course);
@@ -141,10 +141,10 @@ public class CourseServiceImpl implements CourseService {
         return courseMapper.toDto(saved);
     }
 
-    private Course findOwnedCourse(UUID courseId, UUID teacherId) {
+    private Course findOwnedCourse(UUID courseId, UUID instructorId) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new CourseNotFoundException(courseId));
-        courseAccessPolicy.requireOwner(course, teacherId);
+        courseAccessPolicy.requireOwner(course, instructorId);
         return course;
     }
 

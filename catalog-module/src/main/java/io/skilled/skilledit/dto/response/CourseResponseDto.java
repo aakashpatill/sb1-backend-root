@@ -12,9 +12,9 @@ public record CourseResponseDto(
                 accessMode = Schema.AccessMode.READ_ONLY, requiredMode = Schema.RequiredMode.REQUIRED)
         UUID courseId,
 
-        @Schema(description = "ID of the teacher who owns the course.", example = "00000000-0000-0000-0000-000000000001",
+        @Schema(description = "ID of the instructor who owns the course.", example = "00000000-0000-0000-0000-000000000001",
                 accessMode = Schema.AccessMode.READ_ONLY, requiredMode = Schema.RequiredMode.REQUIRED)
-        UUID teacherId,
+        UUID instructorId,
 
         @Schema(description = "Category ID.", example = "5b1c2d3e-4f5a-6b7c-8d9e-0f1a2b3c4d5e", requiredMode = Schema.RequiredMode.REQUIRED)
         UUID categoryId,

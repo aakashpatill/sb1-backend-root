@@ -39,7 +39,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class CourseServiceImplPublishTest {
 
-    private static final UUID TEACHER = UUID.randomUUID();
+    private static final UUID INSTRUCTOR = UUID.randomUUID();
 
     @Mock CourseRepository courseRepository;
     @Mock CategoryRepository categoryRepository;
@@ -52,8 +52,8 @@ class CourseServiceImplPublishTest {
     @BeforeEach
     void setUp() {
         service = new CourseServiceImpl(courseRepository, categoryRepository, courseMapper, storageService,
-                new CourseAccessPolicy((studentId, courseId) -> false));
-        course = Course.builder().courseId(UUID.randomUUID()).teacherId(TEACHER).title("C").status(CourseStatus.DRAFT).build();
+                new CourseAccessPolicy((learnerId, courseId) -> false));
+        course = Course.builder().courseId(UUID.randomUUID()).instructorId(INSTRUCTOR).title("C").status(CourseStatus.DRAFT).build();
         lenient().when(courseRepository.findById(course.getCourseId())).thenReturn(Optional.of(course));
         lenient().when(courseRepository.save(any(Course.class))).thenAnswer(inv -> inv.getArgument(0));
     }
@@ -64,7 +64,7 @@ class CourseServiceImplPublishTest {
         s.getLessons().add(lesson("L1", LessonType.VIDEO, VideoStatus.READY));
         course.addSection(s);
 
-        service.publishCourse(course.getCourseId(), TEACHER);
+        service.publishCourse(course.getCourseId(), INSTRUCTOR);
 
         assertThat(course.getStatus()).isEqualTo(CourseStatus.PUBLISHED);
         assertThat(course.getPublishedAt()).isNotNull();
@@ -103,13 +103,13 @@ class CourseServiceImplPublishTest {
         s.getLessons().add(lesson("Text", LessonType.TEXT, null));
         course.addSection(s);
 
-        service.publishCourse(course.getCourseId(), TEACHER);
+        service.publishCourse(course.getCourseId(), INSTRUCTOR);
 
         assertThat(course.getStatus()).isEqualTo(CourseStatus.PUBLISHED);
     }
 
     @Test
-    void rejectsOtherTeacher() {
+    void rejectsOtherInstructor() {
         assertThatThrownBy(() -> service.publishCourse(course.getCourseId(), UUID.randomUUID()))
                 .isInstanceOf(CourseAccessDeniedException.class);
         assertThatThrownBy(() -> service.unpublishCourse(course.getCourseId(), UUID.randomUUID()))
@@ -119,9 +119,9 @@ class CourseServiceImplPublishTest {
     @Test
     void rejectsArchivedCourse() {
         course.setStatus(CourseStatus.ARCHIVED);
-        assertThatThrownBy(() -> service.publishCourse(course.getCourseId(), TEACHER))
+        assertThatThrownBy(() -> service.publishCourse(course.getCourseId(), INSTRUCTOR))
                 .isInstanceOf(InvalidCourseStatusException.class);
-        assertThatThrownBy(() -> service.unpublishCourse(course.getCourseId(), TEACHER))
+        assertThatThrownBy(() -> service.unpublishCourse(course.getCourseId(), INSTRUCTOR))
                 .isInstanceOf(InvalidCourseStatusException.class);
     }
 
@@ -131,7 +131,7 @@ class CourseServiceImplPublishTest {
         course.setStatus(CourseStatus.PUBLISHED);
         course.setPublishedAt(publishedAt);
 
-        service.publishCourse(course.getCourseId(), TEACHER);
+        service.publishCourse(course.getCourseId(), INSTRUCTOR);
 
         assertThat(course.getPublishedAt()).isEqualTo(publishedAt);
         verify(courseRepository, never()).save(any());
@@ -142,7 +142,7 @@ class CourseServiceImplPublishTest {
         course.setStatus(CourseStatus.PUBLISHED);
         course.setPublishedAt(Instant.now());
 
-        service.unpublishCourse(course.getCourseId(), TEACHER);
+        service.unpublishCourse(course.getCourseId(), INSTRUCTOR);
 
         assertThat(course.getStatus()).isEqualTo(CourseStatus.DRAFT);
         assertThat(course.getPublishedAt()).isNull();
@@ -151,7 +151,7 @@ class CourseServiceImplPublishTest {
 
     @Test
     void unpublishDraftIsNoOp() {
-        service.unpublishCourse(course.getCourseId(), TEACHER);
+        service.unpublishCourse(course.getCourseId(), INSTRUCTOR);
         verify(courseRepository, never()).save(any());
     }
 
@@ -159,7 +159,7 @@ class CourseServiceImplPublishTest {
     void unknownCourseIsNotFound() {
         UUID missing = UUID.randomUUID();
         when(courseRepository.findById(missing)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.publishCourse(missing, TEACHER))
+        assertThatThrownBy(() -> service.publishCourse(missing, INSTRUCTOR))
                 .isInstanceOf(CourseNotFoundException.class);
     }
 
@@ -169,7 +169,7 @@ class CourseServiceImplPublishTest {
 
     private CoursePublishValidationException catchViolation() {
         try {
-            service.publishCourse(course.getCourseId(), TEACHER);
+            service.publishCourse(course.getCourseId(), INSTRUCTOR);
         } catch (CoursePublishValidationException ex) {
             return ex;
         }

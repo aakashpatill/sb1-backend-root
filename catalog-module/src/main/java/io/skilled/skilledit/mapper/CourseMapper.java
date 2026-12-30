@@ -16,7 +16,7 @@ public abstract class CourseMapper {
     protected StorageServiceImpl storageService;
 
     @Mapping(target = "courseId", ignore = true)
-    @Mapping(target = "teacherId", ignore = true)
+    @Mapping(target = "instructorId", ignore = true)
     @Mapping(target = "category", ignore = true)
     @Mapping(target = "slug", ignore = true)
     @Mapping(target = "status", ignore = true)

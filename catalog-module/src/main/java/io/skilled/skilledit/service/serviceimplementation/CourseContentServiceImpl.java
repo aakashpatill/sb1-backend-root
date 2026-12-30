@@ -28,6 +28,6 @@ public class CourseContentServiceImpl implements CourseContentService {
         Course course = courseRepository.findWithContentByCourseId(courseId)
                 .orElseThrow(() -> new CourseNotFoundException(courseId));
         courseAccessPolicy.requireCanView(course, viewer);
-        return courseContentMapper.toDto(course, viewer.isTeacher());
+        return courseContentMapper.toDto(course, viewer.isInstructor());
     }
 }

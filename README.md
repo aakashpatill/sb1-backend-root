@@ -47,17 +47,17 @@ npx @stoplight/spectral-cli lint docs/openapi.yaml
 The test needs Docker (Testcontainers) and the local GCP key, like the other app-runner tests. It also fails
 if an operation has no `operationId`, summary, description, tag or `500` response.
 
-## Course content: teacher preview and enrolled students
+## Course content: instructor preview and enrolled learners
 
 | Endpoint | Who | Course status |
 |---|---|---|
-| `GET /api/v1/courses/{courseId}/preview` (header `X-Teacher-Id`) | The owning teacher | Any (`DRAFT` included) |
-| `GET /api/v1/courses/{courseId}/content` (header `X-Student-Id`) | An enrolled student | `PUBLISHED` or `ARCHIVED`; `DRAFT` is `404` |
+| `GET /api/v1/courses/{courseId}/preview` (header `X-Instructor-Id`) | The owning instructor | Any (`DRAFT` included) |
+| `GET /api/v1/courses/{courseId}/content` (header `X-Learner-Id`) | An enrolled learner | `PUBLISHED` or `ARCHIVED`; `DRAFT` is `404` |
 
-Both return the same `CourseContent` body (`preview` is `true` for the teacher), so the preview shows exactly what a
-student will see. Correct quiz answers, video status and transcode errors are never included. The rules live in
+Both return the same `CourseContent` body (`preview` is `true` for the instructor), so the preview shows exactly what a
+learner will see. Correct quiz answers, video status and transcode errors are never included. The rules live in
 `CourseAccessPolicy`; enrollment is looked up through the `EnrollmentChecker` interface. Until enrollment-module
-provides one, nobody is enrolled: set `CATALOG_DEV_ALLOW_ALL_ENROLLMENTS=true` locally to try the student view.
+provides one, nobody is enrolled: set `CATALOG_DEV_ALLOW_ALL_ENROLLMENTS=true` locally to try the learner view.
 
 ## HLS playback
 
@@ -67,14 +67,14 @@ and replaces each segment link with a signed GCS URL, so the player downloads se
 Rendered playlists are cached for `gcp.storage.hls-playlist-cache-minutes` (default 10), which must stay below
 `gcp.storage.read-url-duration-minutes` (default 60).
 
-Every playlist request must send `X-Teacher-Id` or `X-Student-Id`, and is checked with the same rules as the
+Every playlist request must send `X-Instructor-Id` or `X-Learner-Id`, and is checked with the same rules as the
 course content, even when the playlist is cached. With Shaka Player, add the header to manifest requests only:
 segment URLs are already signed, and a custom header there would trigger a CORS preflight that GCS rejects.
 
 ```js
 player.getNetworkingEngine().registerRequestFilter((type, request) => {
   if (type === shaka.net.NetworkingEngine.RequestType.MANIFEST) {
-    request.headers['X-Student-Id'] = studentId; // X-Teacher-Id when previewing
+    request.headers['X-Learner-Id'] = learnerId; // X-Instructor-Id when previewing
   }
 });
 ```
@@ -99,7 +99,7 @@ Add your deployed frontend origins to `origin` as needed.
 |---|---|---|
 | Access control | Checked on every playlist request | None: anyone with the URL can watch |
 | Revoking access (unenroll, unpublish) | Immediate for playlists; issued segment URLs expire within 60 min | Not possible without moving the objects |
-| Draft videos during teacher preview | Private | Public before launch |
+| Draft videos during instructor preview | Private | Public before launch |
 | Backend load | Small: text playlists only, cached; video bytes come from GCS | None |
 | Startup latency | One extra backend round trip per playlist | Lowest |
 | GCS egress cost | Same | Same |

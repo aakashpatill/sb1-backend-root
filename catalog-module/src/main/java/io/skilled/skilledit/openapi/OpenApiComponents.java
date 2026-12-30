@@ -18,17 +18,17 @@ public final class OpenApiComponents {
     public static final String TAG_VIDEO_LESSONS = "Video Lessons";
     public static final String TAG_PLAYBACK = "Playback";
 
-    // X-Teacher-Id header. Declared inline on each operation: OpenAPI forbids the in/name/schema siblings
+    // X-Instructor-Id header. Declared inline on each operation: OpenAPI forbids the in/name/schema siblings
     // springdoc would add next to a $ref to a parameter component.
-    public static final String TEACHER_ID_HEADER = "X-Teacher-Id";
-    public static final String TEACHER_ID_EXAMPLE = "00000000-0000-0000-0000-000000000001";
-    public static final String TEACHER_ID_DESCRIPTION = "ID of the teacher making the call. Temporary stand-in until "
-            + "authentication is added: when it is omitted, the default teacher `" + TEACHER_ID_EXAMPLE + "` is used.";
+    public static final String INSTRUCTOR_ID_HEADER = "X-Instructor-Id";
+    public static final String INSTRUCTOR_ID_EXAMPLE = "00000000-0000-0000-0000-000000000001";
+    public static final String INSTRUCTOR_ID_DESCRIPTION = "ID of the instructor making the call. Temporary stand-in until "
+            + "authentication is added: when it is omitted, the default instructor `" + INSTRUCTOR_ID_EXAMPLE + "` is used.";
 
-    // X-Student-Id header, the student counterpart of X-Teacher-Id. Required where it is used.
-    public static final String STUDENT_ID_HEADER = "X-Student-Id";
-    public static final String STUDENT_ID_EXAMPLE = "00000000-0000-0000-0000-000000000002";
-    public static final String STUDENT_ID_DESCRIPTION = "ID of the student making the call. Temporary stand-in until "
+    // X-Learner-Id header, the learner counterpart of X-Instructor-Id. Required where it is used.
+    public static final String LEARNER_ID_HEADER = "X-Learner-Id";
+    public static final String LEARNER_ID_EXAMPLE = "00000000-0000-0000-0000-000000000002";
+    public static final String LEARNER_ID_DESCRIPTION = "ID of the learner making the call. Temporary stand-in until "
             + "authentication is added.";
 
     // Responses

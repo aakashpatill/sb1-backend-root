@@ -9,8 +9,8 @@ import java.util.UUID;
 
 @Schema(name = "CourseContent", description = """
         A course as a learner sees it: details plus the full curriculum with lesson content.
-        Returned by `previewCourse` (the owning teacher, any status) and `getCourseContent` (an enrolled
-        student, published courses only); both have the same shape.""")
+        Returned by `previewCourse` (the owning instructor, any status) and `getCourseContent` (an enrolled
+        learner, published courses only); both have the same shape.""")
 public record CourseContentDto(
         @Schema(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6", requiredMode = Schema.RequiredMode.REQUIRED)
         UUID courseId,
@@ -37,7 +37,7 @@ public record CourseContentDto(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         CourseStatus status,
 
-        @Schema(description = "`true` when the owning teacher is previewing; `false` for a student.", example = "true",
+        @Schema(description = "`true` when the owning instructor is previewing; `false` for a learner.", example = "true",
                 requiredMode = Schema.RequiredMode.REQUIRED)
         boolean preview,
 

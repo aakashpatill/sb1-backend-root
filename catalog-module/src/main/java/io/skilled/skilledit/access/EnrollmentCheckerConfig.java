@@ -16,7 +16,7 @@ public class EnrollmentCheckerConfig {
     public EnrollmentChecker noEnrollmentChecker(
             @Value("${catalog.dev.allow-all-enrollments:false}") boolean allowAll) {
         if (allowAll) {
-            log.warn("catalog.dev.allow-all-enrollments is on: every student can view every published course");
+            log.warn("catalog.dev.allow-all-enrollments is on: every learner can view every published course");
         }
         return new NoEnrollmentChecker(allowAll);
     }

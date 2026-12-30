@@ -4,11 +4,11 @@ import java.util.UUID;
 
 /**
  * Placeholder until enrollment-module exists: nobody is enrolled, unless
- * {@code catalog.dev.allow-all-enrollments=true} (local testing of the student view).
+ * {@code catalog.dev.allow-all-enrollments=true} (local testing of the learner view).
  *
  * TODO replace with an enrollment-module bean backed by an {@code enrollment} table
- *  ({@code enrollment_id, student_id, course_id, status, enrolled_at}, unique {@code (student_id, course_id)}):
- *  {@code enrollmentRepository.existsByStudentIdAndCourseIdAndStatus(studentId, courseId, ACTIVE)}.
+ *  ({@code enrollment_id, learner_id, course_id, status, enrolled_at}, unique {@code (learner_id, course_id)}):
+ *  {@code enrollmentRepository.existsByLearnerIdAndCourseIdAndStatus(learnerId, courseId, ACTIVE)}.
  */
 public class NoEnrollmentChecker implements EnrollmentChecker {
 
@@ -19,7 +19,7 @@ public class NoEnrollmentChecker implements EnrollmentChecker {
     }
 
     @Override
-    public boolean isEnrolled(UUID studentId, UUID courseId) {
+    public boolean isEnrolled(UUID learnerId, UUID courseId) {
         return allowAll;
     }
 }

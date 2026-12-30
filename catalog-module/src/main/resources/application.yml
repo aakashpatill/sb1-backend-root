@@ -31,5 +31,5 @@ transcoder:
 
 catalog:
   dev:
-    # Until enrollment-module exists nobody is enrolled. Set to true locally to try the student content view.
+    # Until enrollment-module exists nobody is enrolled. Set to true locally to try the learner content view.
     allow-all-enrollments: ${CATALOG_DEV_ALLOW_ALL_ENROLLMENTS:false}

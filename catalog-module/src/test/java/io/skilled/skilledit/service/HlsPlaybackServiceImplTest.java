@@ -39,8 +39,8 @@ import static org.mockito.Mockito.when;
 class HlsPlaybackServiceImplTest {
 
     private static final UUID LESSON_ID = UUID.randomUUID();
-    private static final UUID TEACHER_ID = UUID.randomUUID();
-    private static final CourseViewer OWNER = CourseViewer.teacher(TEACHER_ID);
+    private static final UUID INSTRUCTOR_ID = UUID.randomUUID();
+    private static final CourseViewer OWNER = CourseViewer.instructor(INSTRUCTOR_ID);
     private static final String BASE = "c/s/" + LESSON_ID + "/";
 
     private static final String MASTER = """
@@ -73,8 +73,8 @@ class HlsPlaybackServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new HlsPlaybackServiceImpl(lessonRepository, videoStorageService,
-                new CourseAccessPolicy((studentId, courseId) -> enrolled), new GcpStorageProperties());
-        course = Course.builder().courseId(UUID.randomUUID()).teacherId(TEACHER_ID).status(CourseStatus.DRAFT).build();
+                new CourseAccessPolicy((learnerId, courseId) -> enrolled), new GcpStorageProperties());
+        course = Course.builder().courseId(UUID.randomUUID()).instructorId(INSTRUCTOR_ID).status(CourseStatus.DRAFT).build();
         lenient().when(lessonRepository.findCourseByLessonId(LESSON_ID)).thenReturn(Optional.of(course));
         lesson = Lesson.builder().lessonId(LESSON_ID).lessonType(LessonType.VIDEO)
                 .videoStatus(VideoStatus.READY).hlsManifestUrl(BASE + "master.m3u8").build();
@@ -152,7 +152,7 @@ class HlsPlaybackServiceImplTest {
         props.getStorage().setReadUrlDurationMinutes(60);
 
         assertThatThrownBy(() -> new HlsPlaybackServiceImpl(lessonRepository, videoStorageService,
-                new CourseAccessPolicy((studentId, courseId) -> true), props))
+                new CourseAccessPolicy((learnerId, courseId) -> true), props))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -161,23 +161,23 @@ class HlsPlaybackServiceImplTest {
         when(videoStorageService.readHlsObject(BASE + "master.m3u8")).thenReturn(bytes(MASTER));
         service.renderPlaylist(LESSON_ID, "/master.m3u8", OWNER);
 
-        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.teacher(UUID.randomUUID())))
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.instructor(UUID.randomUUID())))
                 .isInstanceOf(CourseAccessDeniedException.class);
-        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.student(UUID.randomUUID())))
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.learner(UUID.randomUUID())))
                 .isInstanceOf(CourseNotFoundException.class); // course is still a draft
         course.setStatus(CourseStatus.PUBLISHED);
-        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.student(UUID.randomUUID())))
+        assertThatThrownBy(() -> service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.learner(UUID.randomUUID())))
                 .isInstanceOf(CourseAccessDeniedException.class); // not enrolled
         verify(videoStorageService, times(1)).readHlsObject(BASE + "master.m3u8");
     }
 
     @Test
-    void enrolledStudentCanPlayPublishedCourse() {
+    void enrolledLearnerCanPlayPublishedCourse() {
         course.setStatus(CourseStatus.PUBLISHED);
         enrolled = true;
         when(videoStorageService.readHlsObject(BASE + "master.m3u8")).thenReturn(bytes(MASTER));
 
-        assertThat(service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.student(UUID.randomUUID())))
+        assertThat(service.renderPlaylist(LESSON_ID, "/master.m3u8", CourseViewer.learner(UUID.randomUUID())))
                 .isEqualTo(MASTER);
     }
 

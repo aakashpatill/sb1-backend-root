@@ -19,9 +19,9 @@ public class CourseAccessPolicy {
 
     private final EnrollmentChecker enrollmentChecker;
 
-    /** Authoring actions (publish, unpublish, ...): only the owning teacher. */
-    public void requireOwner(Course course, UUID teacherId) {
-        if (!course.getTeacherId().equals(teacherId)) {
+    /** Authoring actions (publish, unpublish, ...): only the owning instructor. */
+    public void requireOwner(Course course, UUID instructorId) {
+        if (!course.getInstructorId().equals(instructorId)) {
             throw new CourseAccessDeniedException(course.getCourseId());
         }
     }
@@ -29,14 +29,14 @@ public class CourseAccessPolicy {
     /**
      * Viewing the course as a learner.
      * <ul>
-     *   <li>Teacher: only the owner, in any status (this is preview).</li>
-     *   <li>Student: the course must be PUBLISHED or ARCHIVED and the student enrolled. A DRAFT
+     *   <li>Instructor: only the owner, in any status (this is preview).</li>
+     *   <li>Learner: the course must be PUBLISHED or ARCHIVED and the learner enrolled. A DRAFT
      *       course is reported as not found, so unpublished courses are not revealed.</li>
      * </ul>
      */
     public void requireCanView(Course course, CourseViewer viewer) {
-        if (viewer.isTeacher()) {
-            if (!course.getTeacherId().equals(viewer.userId())) {
+        if (viewer.isInstructor()) {
+            if (!course.getInstructorId().equals(viewer.userId())) {
                 throw CourseAccessDeniedException.forViewing(course.getCourseId());
             }
             return;

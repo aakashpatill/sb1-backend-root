@@ -23,8 +23,8 @@ public class Course {
     @Column(name = "course_id", updatable = false, nullable = false)
     private UUID courseId;
 
-    @Column(name = "teacher_id", nullable = false)
-    private UUID teacherId;
+    @Column(name = "instructor_id", nullable = false)
+    private UUID instructorId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id", nullable = false)

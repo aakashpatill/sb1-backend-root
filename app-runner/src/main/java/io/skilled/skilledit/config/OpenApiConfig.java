@@ -49,8 +49,8 @@ public class OpenApiConfig {
             **Errors** are returned as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details
             (`application/problem+json`).
 
-            **Identity**: authentication is not in place yet. Endpoints that act for a teacher read the
-            optional `X-Teacher-Id` header instead.""";
+            **Identity**: authentication is not in place yet. Endpoints that act for an instructor read the
+            optional `X-Instructor-Id` header instead.""";
 
     @Bean
     OpenAPI skilleditOpenApi(ObjectProvider<BuildProperties> buildProperties,
@@ -69,8 +69,8 @@ public class OpenApiConfig {
                         .description(DESCRIPTION))
                 .servers(List.of(new Server().url(serverUrl).description("Local development")))
                 .tags(List.of(
-                        new Tag().name(TAG_CATEGORIES).description("Course categories, in a teacher-defined display order."),
-                        new Tag().name(TAG_COURSES).description("Courses: create, read, publish and unpublish, thumbnail upload, and the learner view (teacher preview and enrolled students)."),
+                        new Tag().name(TAG_CATEGORIES).description("Course categories, in an instructor-defined display order."),
+                        new Tag().name(TAG_COURSES).description("Courses: create, read, publish and unpublish, thumbnail upload, and the learner view (instructor preview and enrolled learners)."),
                         new Tag().name(TAG_SECTIONS).description("The sections that make up a course's curriculum."),
                         new Tag().name(TAG_VIDEO_LESSONS).description("Video lessons: direct-to-storage upload, then background transcoding."),
                         new Tag().name(TAG_PLAYBACK).description("HLS playback of video lessons, with the same access rules as the course content.")))

@@ -29,9 +29,9 @@ public class HlsPlaybackController implements HlsPlaybackApi {
     public ResponseEntity<String> getPlaylist(
             @PathVariable UUID lessonId,
             @PathVariable String path,
-            @RequestHeader(name = "X-Teacher-Id", required = false) UUID teacherId,
-            @RequestHeader(name = "X-Student-Id", required = false) UUID studentId) {
-        String playlist = hlsPlaybackService.renderPlaylist(lessonId, path, resolveViewer(teacherId, studentId));
+            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId,
+            @RequestHeader(name = "X-Learner-Id", required = false) UUID learnerId) {
+        String playlist = hlsPlaybackService.renderPlaylist(lessonId, path, resolveViewer(instructorId, learnerId));
         // Signed segment URLs expire, so neither the browser nor a proxy may keep this
         return ResponseEntity.ok()
                 .contentType(HLS)
@@ -39,11 +39,11 @@ public class HlsPlaybackController implements HlsPlaybackApi {
                 .body(playlist);
     }
 
-    // Unlike the authoring endpoints there is no default-teacher fallback: video must never play anonymously.
-    private static CourseViewer resolveViewer(UUID teacherId, UUID studentId) {
-        if ((teacherId == null) == (studentId == null)) {
-            throw new IllegalArgumentException("Send exactly one of the X-Teacher-Id or X-Student-Id headers");
+    // Unlike the authoring endpoints there is no default-instructor fallback: video must never play anonymously.
+    private static CourseViewer resolveViewer(UUID instructorId, UUID learnerId) {
+        if ((instructorId == null) == (learnerId == null)) {
+            throw new IllegalArgumentException("Send exactly one of the X-Instructor-Id or X-Learner-Id headers");
         }
-        return teacherId != null ? CourseViewer.teacher(teacherId) : CourseViewer.student(studentId);
+        return instructorId != null ? CourseViewer.instructor(instructorId) : CourseViewer.learner(learnerId);
     }
 }
