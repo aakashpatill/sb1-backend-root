@@ -10,6 +10,8 @@ import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.ResponseEntity;
 
 import java.util.UUID;
@@ -32,7 +34,7 @@ public interface CourseApi {
     @ApiResponse(responseCode = "409", ref = REF_CONFLICT)
     ResponseEntity<CourseResponseDto> createCourse(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "The course to create.", required = true)
-            CreateCourseRequestDto requestDto,
+            @Valid CreateCourseRequestDto requestDto,
             @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER, description = INSTRUCTOR_ID_DESCRIPTION,
                     example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
 
@@ -118,8 +120,9 @@ public interface CourseApi {
     @ApiResponse(responseCode = "400", ref = REF_BAD_REQUEST)
     ResponseEntity<UploadUrlResponse> getUploadUrl(
             @Parameter(description = "Original file name; only a `.jpg`, `.jpeg`, `.png` or `.webp` extension is kept.",
-                    required = true, example = "cover.jpg") String fileName,
+                    required = true, example = "cover.jpg")
+            @NotBlank(message = "filename is required") String fileName,
             @Parameter(description = "MIME type of the image.", required = true, example = "image/jpeg",
                     schema = @Schema(allowableValues = {"image/jpeg", "image/png", "image/webp"}))
-            String contentType);
+            @NotBlank(message = "contentType is required") String contentType);
 }

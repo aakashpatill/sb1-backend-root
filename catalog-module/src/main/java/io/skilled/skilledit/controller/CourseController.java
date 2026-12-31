@@ -9,8 +9,6 @@ import io.skilled.skilledit.dto.response.UploadUrlResponse;
 import io.skilled.skilledit.service.serviceinterface.CourseContentService;
 import io.skilled.skilledit.service.serviceinterface.CourseService;
 import io.skilled.skilledit.service.serviceinterface.StorageService;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -37,7 +35,7 @@ public class CourseController implements CourseApi {
     @Override
     @PostMapping
     public ResponseEntity<CourseResponseDto> createCourse(
-            @Valid @RequestBody CreateCourseRequestDto requestDto,
+            @RequestBody CreateCourseRequestDto requestDto,
             @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
             ) {
         CourseResponseDto response = courseService.createCourse(requestDto, resolveInstructorId(instructorId));
@@ -95,8 +93,8 @@ public class CourseController implements CourseApi {
     @Override
     @GetMapping("/upload-url")
     public ResponseEntity<UploadUrlResponse> getUploadUrl(
-            @RequestParam @NotBlank(message = "filename is required") String fileName,
-            @RequestParam @NotBlank(message = "contentType is required") String contentType
+            @RequestParam String fileName,
+            @RequestParam String contentType
     ){
         
         UploadUrlResponse response = storageService.generateThumbnailUploadUrl(fileName, contentType);

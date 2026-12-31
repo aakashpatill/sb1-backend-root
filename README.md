@@ -1,4 +1,262 @@
 # sb1-backend-root
+
+The backend of **SkilledIt**, an online-course platform.
+
+- **Instructors** organise courses into categories, build each course from sections and lessons (video, text,
+  YouTube or quiz), upload lesson videos and publish the course.
+- **Learners** read the course content and stream lesson videos as HLS.
+
+Tech: Java 21, Spring Boot 4.1 (Web MVC, Data JPA, Flyway, Validation, Actuator), PostgreSQL 16, Google Cloud
+Storage, Google Pub/Sub, MapStruct, Lombok, springdoc-openapi. Uploaded videos are transcoded by a separate program,
+[`skilledit-worker`](#video-pipeline-end-to-end).
+
+---
+
+## Architecture
+
+### Maven modules
+
+The root `pom.xml` is a parent POM with six modules:
+
+| Module | Status | What it holds |
+|---|---|---|
+| `app-runner` | Active | The Spring Boot entry point (`SkilleditApplication`), server config (`application.yaml`, port **8081**), OpenAPI setup, integration tests. Depends on `catalog-module` and `identity-module`. |
+| `catalog-module` | Active | Nearly all of the current logic: categories, courses, sections, lessons, thumbnail and video upload, transcoding integration, HLS playback, access rules, DB migrations. |
+| `identity-module` | Placeholder | Only a `pom.xml` (JWT and Google API client dependencies), meant for authentication. |
+| `enrollment-module` | Placeholder | Only a `pom.xml`, meant for enrollments. Until it exists, nobody is enrolled (see `EnrollmentChecker` below). |
+| `tracker-module` | Placeholder | Only a `pom.xml`, meant for learner progress. |
+| `core-shared` | Placeholder | Only a `pom.xml`, meant for shared code. |
+
+There is no login yet: endpoints identify the caller with the `X-Instructor-Id` or `X-Learner-Id` header.
+
+### Runtime pieces
+
+```mermaid
+flowchart LR
+    FE[Frontend / browser] -- REST /api/v1 --> BE[Backend :8081<br/>app-runner + catalog-module]
+    BE -- JPA / Flyway --> PG[(PostgreSQL<br/>skilled_db)]
+    BE -- signed URLs --> GCS1[(GCS thumbnails bucket)]
+    FE -- direct upload via signed URL --> GCS2[(GCS raw-videos bucket)]
+    BE -- docker run --> W[skilledit-worker]
+    W -- download --> GCS2
+    W -- upload HLS --> GCS3[(GCS hls-videos bucket)]
+    W -- READY / FAILED --> PS[[Pub/Sub topic<br/>video-transcode-events-dev]]
+    PS -- subscription --> BE
+    FE -- playlists via backend proxy --> BE
+    FE -- segments via signed URLs --> GCS3
+```
+
+---
+
+## Video pipeline end to end
+
+Video bytes never go through the backend. The browser uploads straight to GCS, and a separate worker does the
+transcoding.
+
+**The worker is a separate project, `skilledit-worker`** (its README is `worker/README.md` in that project).
+It's a runtime dependency, not a Maven one: the backend starts its Docker image, `skilledit-worker:local`, and
+reads the result from Pub/Sub. **Build that image before you upload videos locally.**
+
+```mermaid
+sequenceDiagram
+    participant FE as Browser
+    participant BE as Backend
+    participant Raw as GCS raw-videos
+    participant W as skilledit-worker
+    participant PS as Pub/Sub
+    FE->>BE: POST /api/v1/sections/{sectionId}/lessons/video/upload-url
+    BE-->>FE: signed resumable-upload URL (max 1 GB; mp4, webm, mov)
+    FE->>Raw: upload the file
+    FE->>BE: POST /api/v1/sections/{sectionId}/lessons/video (objectPath, title)
+    BE->>BE: check size and type, save lesson as PROCESSING
+    BE->>W: after commit: docker run skilledit-worker:local
+    W->>PS: READY (manifest key, duration) or FAILED (reason)
+    PS->>BE: TranscodeStatusSubscriber
+    BE->>BE: LessonTranscodeStatusService updates the lesson
+    FE->>BE: GET course content -> hlsPlaybackUrl for READY lessons
+```
+
+The classes involved, all in `catalog-module/.../`:
+
+| Step | Class |
+|---|---|
+| Signed upload URL, object checks | `service/.../VideoStorageServiceImpl` |
+| Create the lesson and publish `VideoLessonCreatedEvent` | `service/.../LessonVideoServiceImpl` |
+| Start the worker only after the DB commit | `transcode/TranscodeJobListener` |
+| `docker run` the worker | `transcode/LocalDockerJobLauncher` (behind the `TranscodeJobLauncher` interface) |
+| Receive events (ack or nack, with a DLQ `video-transcode-events-dlq-dev`) | `transcode/TranscodeStatusSubscriber` |
+| Apply the result. Idempotent: `READY` is final, so duplicate or late events change nothing | `transcode/LessonTranscodeStatusService` |
+
+Video status lifecycle (`VideoStatus`): `UPLOADED → PROCESSING → READY` or `FAILED`. A new video lesson starts in
+`PROCESSING`. If the worker can't even be started, the lesson is marked `FAILED` right away. On failure, the reason is
+saved in `transcodeErrorMessage`.
+
+---
+
+## Running locally
+
+These are the exact steps used on the main development machine. Every cloud resource (GCP project `skilledit-dev`,
+buckets, Pub/Sub topic and subscription) already exists. You only need the shared service-account key.
+
+### What you need
+
+| Thing | Notes |
+|---|---|
+| Java 21 | Any JDK 21 |
+| Docker Desktop | Must be **running**: it hosts Postgres and runs the transcoding worker |
+| IntelliJ IDEA | The app is run from IntelliJ (a command-line option is below) |
+| `course-storage-key.json` | The GCP service-account key. **Ask the project owner for it privately.** Never commit it or post it in chat. |
+| The `skilledit-worker` project | The video transcoding worker, a separate project |
+
+### Folder layout
+
+Keep the key **next to** this repository, not inside it:
+
+```
+my_projects/
+├── course-storage-key.json     ← the shared key
+└── sb1-backend-root/           ← this repository
+```
+
+`skilledit-worker` can live anywhere.
+
+### Step 1: Build the worker image (once, and again after every worker change)
+
+```bash
+cd skilledit-worker/worker
+./mvnw clean package
+docker build -t skilledit-worker:local .
+```
+
+Check it: `docker images | grep skilledit-worker` should list `skilledit-worker   local`.
+
+### Step 2: Start the database
+
+From the root of this repository:
+
+```bash
+docker compose up -d
+```
+
+This starts two containers:
+
+| Container | What | Address | Login |
+|---|---|---|---|
+| `my-postgres` | PostgreSQL 16, database `skilled_db` | `localhost:5432` | `postgres` / `mysecretpassword` |
+| `my-pgadmin` | pgAdmin web UI | http://localhost:8080 | `admin@admin.com` / `adminpassword` |
+
+Check it: `docker ps` should show both as `Up`. They keep running until you `docker compose down`, so you only do
+this after a reboot or after stopping them.
+
+### Step 3: Tell the app where the key is
+
+The default key paths in `catalog-module/src/main/resources/application.yml` point to the owner's machine.
+**On the owner's machine, skip this step.** On any other machine, set these two environment variables to your own
+path:
+
+| Variable | Value (example) |
+|---|---|
+| `GCP_CREDENTIALS_LOCATION` | `file:/Users/<you>/my_projects/course-storage-key.json` (note the `file:` prefix) |
+| `TRANSCODER_LOCAL_GCP_KEY_PATH` | `/Users/<you>/my_projects/course-storage-key.json` (no prefix) |
+
+In IntelliJ: **Run → Edit Configurations… → SkilleditApplication → Environment variables**, and paste:
+
+```
+GCP_CREDENTIALS_LOCATION=file:/Users/<you>/my_projects/course-storage-key.json;TRANSCODER_LOCAL_GCP_KEY_PATH=/Users/<you>/my_projects/course-storage-key.json
+```
+
+### Step 4: Run the app
+
+1. Open the `sb1-backend-root` folder in IntelliJ and let Maven finish importing.
+2. Open `app-runner/src/main/java/io/skilled/skilledit/SkilleditApplication.java`.
+3. Click the green ▶ next to `main` and choose **Run 'SkilleditApplication'**.
+
+On startup, Flyway creates or updates the tables. Then the app connects to GCP and starts listening for worker
+results.
+
+### Step 5: Check it works
+
+- The log shows `Loaded GCP credentials for project 'skilledit-dev'` and
+  `Transcode status subscriber listening on ...`.
+- http://localhost:8081/swagger-ui.html opens. Try `GET /api/v1/category`.
+- To test video: create a category, course and section, then follow the [video pipeline](#video-pipeline-end-to-end).
+  While a video is transcoding, `docker ps` shows a container called `transcode-<lessonId>-<timestamp>`. It removes
+  itself when it's done.
+
+Optional: to try the learner content view before enrollments exist, add `CATALOG_DEV_ALLOW_ALL_ENROLLMENTS=true` to
+the environment variables.
+
+### Without IntelliJ (command line)
+
+```bash
+./mvnw install -DskipTests          # build all modules
+./mvnw -pl app-runner spring-boot:run
+```
+
+Export the Step 3 variables in the same terminal first, if you're not on the owner's machine.
+
+### If something goes wrong
+
+| Symptom | Fix |
+|---|---|
+| Startup fails with `GCP service Account json key not found at: ...` | The key isn't where the app looks. Do Step 3. |
+| Startup fails with `Connection refused` to `localhost:5432` | Postgres isn't running. Start Docker Desktop, then Step 2. |
+| Port `5432` or `8080` is already in use | Another Postgres or app is using it. Stop it, then Step 2. |
+| A new video lesson becomes `FAILED` with `Failed to start transcoding job` | Docker isn't running, or the worker image is missing (Step 1). If the message says docker can't be run, set `TRANSCODER_DOCKER_BINARY=/usr/local/bin/docker` (find the path with `which docker`). |
+| A video lesson stays `PROCESSING` for ever | Watch the worker while it runs: `docker logs -f transcode-<lessonId>-...`. If it exits with an error, nothing retries it. Create the lesson again. |
+| Swagger UI shows no endpoints | Check `SPRINGDOC_ENABLED` isn't `false`. |
+
+The API is on **http://localhost:8081**, with Swagger UI at http://localhost:8081/swagger-ui.html.
+
+### Configuration
+
+Server, DB and springdoc settings are in `app-runner/src/main/resources/application.yaml`. GCP and transcoder
+settings are in `catalog-module/src/main/resources/application.yml`. These environment variables override them:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GCP_PROJECT_ID` | `skilledit-dev` | GCP project |
+| `GCP_CREDENTIALS_LOCATION` | a local `file:` path | Service-account key the backend uses |
+| `RAW_VIDEO_BUCKET` | `skilledit-raw-videos-dev` | Raw uploads |
+| `HLS_VIDEO_BUCKET` | `skilledit-hls-videos-dev` | Transcoded HLS output (private) |
+| `TRANSCODER_LAUNCHER` | `local-docker` | How the worker is started |
+| `TRANSCODER_LOCAL_IMAGE` | `skilledit-worker:local` | Worker image to run |
+| `TRANSCODER_LOCAL_GCP_KEY_PATH` | a local path | Key file mounted into the worker container |
+| `TRANSCODER_DOCKER_BINARY` | `docker` | Use an absolute path if your IDE's PATH has no docker |
+| `TRANSCODER_STATUS_SUBSCRIPTION` | `core-be-transcode-status-sub-dev` | Pub/Sub subscription for worker events |
+| `TRANSCODER_PUBSUB_ENABLED` | `true` | Set to `false` to skip the subscriber (e.g. tests) |
+| `CATALOG_DEV_ALLOW_ALL_ENROLLMENTS` | `false` | Set to `true` to treat everyone as enrolled |
+| `SPRINGDOC_ENABLED` | `true` | Set to `false` to hide the spec and Swagger UI |
+
+The thumbnails bucket (`skilledit-thumbnails-dev`), the 1 GB video limit and the signed-URL lifetimes are set in the
+same file.
+
+---
+
+## Endpoints at a glance
+
+All endpoints are under `/api/v1`. See [`docs/openapi.yaml`](docs/openapi.yaml) or Swagger UI for the details.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/category` | List categories |
+| POST | `/category` | Create a category |
+| GET / PATCH / DELETE | `/category/{id}` | Get, update or delete a category |
+| POST | `/courses` | Create a course |
+| GET | `/courses/upload-url` | Get a thumbnail upload URL |
+| GET | `/courses/{courseId}` | Get a course |
+| POST | `/courses/{courseId}/publish` | Publish a course (checked for completeness first) |
+| POST | `/courses/{courseId}/unpublish` | Unpublish a course |
+| GET | `/courses/{courseId}/preview` | Instructor preview of the content (`X-Instructor-Id`) |
+| GET | `/courses/{courseId}/content` | Content for an enrolled learner (`X-Learner-Id`) |
+| GET / POST | `/courses/{courseId}/sections` | List sections, or add one |
+| DELETE | `/courses/{courseId}/sections/{sectionId}` | Delete a section |
+| POST | `/sections/{sectionId}/lessons/video/upload-url` | Start a video upload |
+| POST | `/sections/{sectionId}/lessons/video` | Create a video lesson from the uploaded file |
+| GET | `/lessons/{lessonId}/hls/{path}` | HLS playlist proxy (see [HLS playback](#hls-playback)) |
+
+The sections below go deeper into the API docs, course content access and HLS playback.
+
 ## API documentation
 
 The API is described with [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0), generated from the code by
@@ -107,3 +365,44 @@ Add your deployed frontend origins to `origin` as needed.
 
 For paid courses, access control decides it. A public bucket only makes sense for content meant to be free,
 and that can still go through the proxy. A CDN with signed cookies is the next step when traffic needs it.
+
+---
+
+## Database
+
+- PostgreSQL. The schema is managed by **Flyway**. Migrations are in
+  `catalog-module/src/main/resources/db/migration` and named `V<yyyyMMddHHmmss>__<description>.sql`.
+- Hibernate runs with `ddl-auto: validate`: it never changes the schema, it only checks that the entities match.
+  Every entity change needs a new migration.
+- Tables cover categories, courses, sections and lessons (with quiz questions and options, and lesson resources). The video columns are the
+  raw GCS path, size and content type, `video_status`, the HLS manifest key, the duration and the transcode error.
+
+## Tests
+
+```bash
+./mvnw test
+```
+
+- `catalog-module` has unit tests for the access policy, mappers, publish validation, HLS playback and the
+  transcoding classes.
+- `app-runner` has the integration tests (`SkilleditApplicationTests`, `OpenApiSpecExportTest`). They start
+  PostgreSQL with **Testcontainers**, so Docker must be running, and they also need the local GCP key.
+
+## Project layout (`catalog-module`)
+
+Package `io.skilled.skilledit`:
+
+| Package | Contents |
+|---|---|
+| `controller` / `controller/api` | REST controllers, and the `*Api` interfaces that carry the OpenAPI annotations |
+| `service/serviceinterface`, `service/serviceimplementation` | Business logic (courses, sections, categories, video, storage, HLS) |
+| `domain` | JPA entities: `Category`, `Course`, `Section`, `Lesson`, `QuizQuestion`, `QuizOption` |
+| `repository` | Spring Data repositories |
+| `dto/request`, `dto/response` | API request and response bodies |
+| `mapper` | MapStruct mappers from entities to DTOs |
+| `access` | `CourseAccessPolicy` (who may see what), `EnrollmentChecker` |
+| `transcode` | Worker launch, Pub/Sub subscriber, applying the transcode result |
+| `internal` | Enums: `CourseStatus`, `LessonType`, `VideoStatus` |
+| `exception` | Domain exceptions and `CatalogExceptionHandler` (RFC 9457 problem responses) |
+| `config`, `properties` | GCP clients and typed settings (`gcp.*`, `transcoder.*`) |
+| `openapi` | Shared OpenAPI names and the schemas used only in the docs |
