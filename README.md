@@ -53,7 +53,7 @@ flowchart LR
 Video bytes never go through the backend. The browser uploads straight to GCS, and a separate worker does the
 transcoding.
 
-**The worker is a separate project, `skilledit-worker`** (its README is `worker/README.md` in that project).
+**The worker is a separate project, [`sb1-transcode-worker`](https://github.com/saiprasad-kulkarni/sb1-transcode-worker)** (private; see its README).
 It's a runtime dependency, not a Maven one: the backend starts its Docker image, `skilledit-worker:local`, and
 reads the result from Pub/Sub. **Build that image before you upload videos locally.**
 
@@ -106,7 +106,7 @@ buckets, Pub/Sub topic and subscription) already exists. You only need the share
 | Docker Desktop | Must be **running**: it hosts Postgres and runs the transcoding worker |
 | IntelliJ IDEA | The app is run from IntelliJ (a command-line option is below) |
 | `course-storage-key.json` | The GCP service-account key. **Ask the project owner for it privately.** Never commit it or post it in chat. |
-| The `skilledit-worker` project | The video transcoding worker, a separate project |
+| The [`sb1-transcode-worker`](https://github.com/saiprasad-kulkarni/sb1-transcode-worker) repo | The video transcoding worker (private: ask the owner for access) |
 
 ### Folder layout
 
@@ -118,12 +118,13 @@ my_projects/
 └── sb1-backend-root/           ← this repository
 ```
 
-`skilledit-worker` can live anywhere.
+`sb1-transcode-worker` can be cloned anywhere.
 
 ### Step 1: Build the worker image (once, and again after every worker change)
 
 ```bash
-cd skilledit-worker/worker
+git clone https://github.com/saiprasad-kulkarni/sb1-transcode-worker.git   # first time only
+cd sb1-transcode-worker
 ./mvnw clean package
 docker build -t skilledit-worker:local .
 ```
