@@ -65,7 +65,7 @@ sequenceDiagram
     participant W as skilledit-worker
     participant PS as Pub/Sub
     FE->>BE: POST /api/v1/sections/{sectionId}/lessons/video/upload-url
-    BE-->>FE: signed resumable-upload URL (max 1 GB; mp4, webm, mov)
+    BE-->>FE: signed resumable-upload URL (max 1 GB, mp4/webm/mov)
     FE->>Raw: upload the file
     FE->>BE: POST /api/v1/sections/{sectionId}/lessons/video (objectPath, title)
     BE->>BE: check size and type, save lesson as PROCESSING
@@ -73,7 +73,7 @@ sequenceDiagram
     W->>PS: READY (manifest key, duration) or FAILED (reason)
     PS->>BE: TranscodeStatusSubscriber
     BE->>BE: LessonTranscodeStatusService updates the lesson
-    FE->>BE: GET course content -> hlsPlaybackUrl for READY lessons
+    FE->>BE: GET course content, returns hlsPlaybackUrl for READY lessons
 ```
 
 The classes involved, all in `catalog-module/.../`:
