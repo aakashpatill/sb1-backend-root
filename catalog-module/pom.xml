@@ -18,6 +18,11 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>io.skilled</groupId>
+            <artifactId>core-shared</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- Shared cache of rendered HLS playlists (HlsPlaybackServiceImpl) -->
         <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>

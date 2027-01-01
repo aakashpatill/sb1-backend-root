@@ -19,6 +19,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>io.skilled</groupId>
+            <artifactId>core-shared</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>io.jsonwebtoken</groupId>
             <artifactId>jjwt-api</artifactId>
             <version>0.12.5</version>
