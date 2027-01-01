@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+import static io.skilled.skilledit.controller.DevIdentityHeaders.resolveInstructorId;
+
 @RestController
 @RequestMapping("/api/v1/sections/{sectionId}/lessons/video")
 @RequiredArgsConstructor
@@ -25,16 +27,18 @@ public class LessonVideoController implements LessonVideoApi {
     @Override
     @PostMapping("/upload-url")
     public ResponseEntity<VideoUploadUrlResponse> createUploadUrl(
-            @PathVariable UUID sectionId, @Valid @RequestBody VideoUploadUrlRequestDto dto) {
-        return ResponseEntity.ok(lessonVideoService.requestUploadUrl(sectionId, dto));
+            @PathVariable UUID sectionId, @Valid @RequestBody VideoUploadUrlRequestDto dto,
+            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId) {
+        return ResponseEntity.ok(lessonVideoService.requestUploadUrl(sectionId, dto, resolveInstructorId(instructorId)));
     }
 
     /** Step 4: after the upload finished, verify the file and create the lesson. */
     @Override
     @PostMapping
     public ResponseEntity<VideoLessonResponse> createVideoLesson(
-            @PathVariable UUID sectionId, @Valid @RequestBody CreateVideoLessonRequestDto dto) {
+            @PathVariable UUID sectionId, @Valid @RequestBody CreateVideoLessonRequestDto dto,
+            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(lessonVideoService.createVideoLesson(sectionId, dto));
+                .body(lessonVideoService.createVideoLesson(sectionId, dto, resolveInstructorId(instructorId)));
     }
 }

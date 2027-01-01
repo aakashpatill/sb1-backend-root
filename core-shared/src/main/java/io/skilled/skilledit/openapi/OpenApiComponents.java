@@ -24,6 +24,8 @@ public final class OpenApiComponents {
     public static final String INSTRUCTOR_ID_EXAMPLE = "00000000-0000-0000-0000-000000000001";
     public static final String INSTRUCTOR_ID_DESCRIPTION = "ID of the instructor making the call. Temporary stand-in until "
             + "authentication is added: when it is omitted, the default instructor `" + INSTRUCTOR_ID_EXAMPLE + "` is used.";
+    public static final String VIEWER_INSTRUCTOR_ID_DESCRIPTION = "ID of the caller, if they are an instructor. Temporary "
+            + "stand-in until authentication is added: the owning instructor also sees courses that are not published.";
 
     // X-Learner-Id header, the learner counterpart of X-Instructor-Id. Required where it is used.
     public static final String LEARNER_ID_HEADER = "X-Learner-Id";

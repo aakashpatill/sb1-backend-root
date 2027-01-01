@@ -1,6 +1,5 @@
 package io.skilled.skilledit.repository;
 
-import io.skilled.skilledit.domain.Course;
 import io.skilled.skilledit.domain.Lesson;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -15,7 +14,7 @@ public interface LessonRepository extends JpaRepository<Lesson, UUID> {
 
     boolean existsByRawVideoGcsUri(String rawVideoGcsUri);
 
-    /** The course a lesson belongs to, for access checks. */
-    @Query("select l.section.course from Lesson l where l.lessonId = :lessonId")
-    Optional<Course> findCourseByLessonId(@Param("lessonId") UUID lessonId);
+    /** The lesson with its section and course, for playback access checks (one query). */
+    @Query("select l from Lesson l join fetch l.section s join fetch s.course where l.lessonId = :lessonId")
+    Optional<Lesson> findWithCourseByLessonId(@Param("lessonId") UUID lessonId);
 }

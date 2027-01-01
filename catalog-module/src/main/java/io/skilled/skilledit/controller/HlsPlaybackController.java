@@ -1,6 +1,5 @@
 package io.skilled.skilledit.controller;
 
-import io.skilled.skilledit.access.CourseViewer;
 import io.skilled.skilledit.controller.api.HlsPlaybackApi;
 import io.skilled.skilledit.service.serviceinterface.HlsPlaybackService;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +30,7 @@ public class HlsPlaybackController implements HlsPlaybackApi {
             @PathVariable String path,
             @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId,
             @RequestHeader(name = "X-Learner-Id", required = false) UUID learnerId) {
-        String playlist = hlsPlaybackService.renderPlaylist(lessonId, path, resolveViewer(instructorId, learnerId));
+        String playlist = hlsPlaybackService.renderPlaylist(lessonId, path, resolveUserId(instructorId, learnerId));
         // Signed segment URLs expire, so neither the browser nor a proxy may keep this
         return ResponseEntity.ok()
                 .contentType(HLS)
@@ -39,11 +38,12 @@ public class HlsPlaybackController implements HlsPlaybackApi {
                 .body(playlist);
     }
 
-    // Unlike the authoring endpoints there is no default-instructor fallback: video must never play anonymously.
-    private static CourseViewer resolveViewer(UUID instructorId, UUID learnerId) {
-        if ((instructorId == null) == (learnerId == null)) {
-            throw new IllegalArgumentException("Send exactly one of the X-Instructor-Id or X-Learner-Id headers");
+    // No default-instructor fallback: without a header the caller is anonymous and can only play preview lessons.
+    // The header only says who is calling; CourseAccessPolicy.requireCanStream decides from the course.
+    private static UUID resolveUserId(UUID instructorId, UUID learnerId) {
+        if (instructorId != null && learnerId != null) {
+            throw new IllegalArgumentException("Send at most one of the X-Instructor-Id or X-Learner-Id headers");
         }
-        return instructorId != null ? CourseViewer.instructor(instructorId) : CourseViewer.learner(learnerId);
+        return instructorId != null ? instructorId : learnerId;
     }
 }

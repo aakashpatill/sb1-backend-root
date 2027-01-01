@@ -15,11 +15,11 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
+import static io.skilled.skilledit.controller.DevIdentityHeaders.resolveInstructorId;
+
 @RestController
 @RequestMapping("/api/v1/courses")
 public class CourseController implements CourseApi {
-
-    private static final UUID DEFAULT_INSTRUCTOR_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     private final CourseService courseService;
     private final StorageService storageService;
@@ -64,8 +64,11 @@ public class CourseController implements CourseApi {
 
     @Override
     @GetMapping("/{courseId}")
-    public ResponseEntity<CourseResponseDto> getCourseById(@PathVariable UUID courseId){
-        CourseResponseDto response = courseService.getCourseById(courseId);
+    public ResponseEntity<CourseResponseDto> getCourseById(
+            @PathVariable UUID courseId,
+            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
+    ){
+        CourseResponseDto response = courseService.getCourseById(courseId, instructorId);
         return ResponseEntity.ok(response);
     }
 
@@ -99,10 +102,5 @@ public class CourseController implements CourseApi {
         
         UploadUrlResponse response = storageService.generateThumbnailUploadUrl(fileName, contentType);
         return ResponseEntity.ok(response);
-    }
-
-    // Temporary mocking for the pre-Security phase: fall back to a fixed instructor when no header is sent.
-    private static UUID resolveInstructorId(UUID instructorId) {
-        return instructorId != null ? instructorId : DEFAULT_INSTRUCTOR_ID;
     }
 }

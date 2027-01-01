@@ -257,8 +257,9 @@ paths:
       - Courses
   /api/v1/courses/{courseId}:
     get:
-      description: "Returns one course by its ID, in any status. `thumbnailUrl` is\
-        \ a fresh signed URL valid for 60 minutes."
+      description: "Returns one course by its ID. Only `PUBLISHED` courses are returned,\
+        \ except to their owning instructor, who sees every status; any other course\
+        \ is `404`. `thumbnailUrl` is a fresh signed URL valid for 60 minutes."
       operationId: getCourse
       parameters:
       - description: Course ID.
@@ -266,6 +267,16 @@ paths:
         in: path
         name: courseId
         required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "ID of the caller, if they are an instructor. Temporary stand-in\
+          \ until authentication is added: the owning instructor also sees courses\
+          \ that are not published."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Instructor-Id
+        required: false
         schema:
           type: string
           format: uuid
@@ -430,8 +441,10 @@ paths:
   /api/v1/courses/{courseId}/sections:
     get:
       description: "Returns the course's sections in display order, each with its\
-        \ lessons. Poll this to follow a video lesson's `videoStatus` while it is\
-        \ transcoded."
+        \ lessons. The owning instructor sees every course status, with `hlsPlaybackUrl`\
+        \ and `transcodeErrorMessage`; poll this to follow a video lesson's `videoStatus`\
+        \ while it is transcoded. Everyone else sees only `PUBLISHED` courses (otherwise\
+        \ `404`), without those two fields."
       operationId: listSections
       parameters:
       - description: Course ID.
@@ -439,6 +452,16 @@ paths:
         in: path
         name: courseId
         required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "ID of the caller, if they are an instructor. Temporary stand-in\
+          \ until authentication is added: the owning instructor also sees courses\
+          \ that are not published."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Instructor-Id
+        required: false
         schema:
           type: string
           format: uuid
@@ -461,8 +484,8 @@ paths:
       tags:
       - Sections
     post:
-      description: "Adds a section at the end of the course. Titles are unique within\
-        \ a course, ignoring case."
+      description: "Adds a section at the end of the course. Only the owning instructor.\
+        \ Titles are unique within a course, ignoring case."
       operationId: createSection
       parameters:
       - description: Course ID.
@@ -470,6 +493,16 @@ paths:
         in: path
         name: courseId
         required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "ID of the instructor making the call. Temporary stand-in until\
+          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
+          \ is used."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Instructor-Id
+        required: false
         schema:
           type: string
           format: uuid
@@ -489,6 +522,8 @@ paths:
           description: Section created.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -500,7 +535,7 @@ paths:
       - Sections
   /api/v1/courses/{courseId}/sections/{sectionId}:
     delete:
-      description: Deletes the section and its lessons.
+      description: Deletes the section and its lessons. Only the owning instructor.
       operationId: deleteSection
       parameters:
       - description: Course ID.
@@ -519,11 +554,23 @@ paths:
         schema:
           type: string
           format: uuid
+      - description: "ID of the instructor making the call. Temporary stand-in until\
+          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
+          \ is used."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Instructor-Id
+        required: false
+        schema:
+          type: string
+          format: uuid
       responses:
         "204":
           description: Section deleted.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -581,10 +628,12 @@ paths:
         Serves the HLS playlists of a `READY` video lesson. Open `hlsPlaybackUrl` (from
         `previewCourse`, `getCourseContent` or the sections list) in an HLS player.
 
-        Every playlist request must send exactly one of `X-Instructor-Id` (the owning instructor, any
-        course status) or `X-Learner-Id` (an enrolled learner, published courses only): the same
-        rules as `previewCourse` / `getCourseContent`. In Shaka Player, add the header with a
-        request filter for `MANIFEST` requests only.
+        Who may play: the owning instructor (any course status); anyone, even without a header, for a
+        preview lesson of a `PUBLISHED` course; an enrolled user for a `PUBLISHED` or `ARCHIVED`
+        course. The decision is made from the course, not from the caller's role, so an instructor
+        enrolled in another instructor's course can play it too. Send at most one of
+        `X-Instructor-Id` or `X-Learner-Id` to say who is calling. In Shaka Player, add the header
+        with a request filter for `MANIFEST` requests only.
 
         Links to other playlists stay relative to this endpoint; segment links are signed GCS
         URLs that expire after `gcp.storage.read-url-duration-minutes` and need no header.
@@ -606,7 +655,8 @@ paths:
         required: true
         schema:
           type: string
-      - description: "ID of the owning instructor, when previewing. Send this or `X-Learner-Id`."
+      - description: "ID of the caller, when previewing as the owning instructor.\
+          \ Send this or `X-Learner-Id`, not both."
         example: 00000000-0000-0000-0000-000000000001
         in: header
         name: X-Instructor-Id
@@ -614,7 +664,8 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: ID of an enrolled learner. Send this or `X-Instructor-Id`.
+      - description: "ID of the caller, when watching as an enrolled learner. Send\
+          \ this or `X-Instructor-Id`, not both."
         example: 00000000-0000-0000-0000-000000000002
         in: header
         name: X-Learner-Id
@@ -648,7 +699,7 @@ paths:
         transcoding. Follow its progress with `listSections`.
 
         If the stored file is too large or not a supported video, it is deleted and the request fails
-        with `413` or `415`.
+        with `413` or `415`. Only the course's instructor.
       operationId: createVideoLesson
       parameters:
       - description: Section ID.
@@ -656,6 +707,16 @@ paths:
         in: path
         name: sectionId
         required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "ID of the instructor making the call. Temporary stand-in until\
+          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
+          \ is used."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Instructor-Id
+        required: false
         schema:
           type: string
           format: uuid
@@ -675,6 +736,8 @@ paths:
           description: Lesson created; transcoding has started.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -693,7 +756,7 @@ paths:
       description: |-
         Step 1 of adding a video lesson. Returns a signed URL (valid for 15 minutes) that starts a
         resumable upload straight to storage; no lesson is created yet. See `VideoUploadUrl` for
-        how to upload. Allowed types: MP4, WEBM, MOV, up to 1 GiB.
+        how to upload. Allowed types: MP4, WEBM, MOV, up to 1 GiB. Only the course's instructor.
       operationId: createVideoUploadUrl
       parameters:
       - description: Section ID.
@@ -701,6 +764,16 @@ paths:
         in: path
         name: sectionId
         required: true
+        schema:
+          type: string
+          format: uuid
+      - description: "ID of the instructor making the call. Temporary stand-in until\
+          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
+          \ is used."
+        example: 00000000-0000-0000-0000-000000000001
+        in: header
+        name: X-Instructor-Id
+        required: false
         schema:
           type: string
           format: uuid
@@ -720,6 +793,8 @@ paths:
           description: Signed URL that starts the upload.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "413":

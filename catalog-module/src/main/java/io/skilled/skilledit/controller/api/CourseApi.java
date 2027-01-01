@@ -69,12 +69,16 @@ public interface CourseApi {
                     example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
 
     @Operation(operationId = "getCourse", summary = "Get a course",
-            description = "Returns one course by its ID, in any status. `thumbnailUrl` is a fresh signed URL valid for 60 minutes.")
+            description = "Returns one course by its ID. Only `PUBLISHED` courses are returned, except to their "
+                    + "owning instructor, who sees every status; any other course is `404`. "
+                    + "`thumbnailUrl` is a fresh signed URL valid for 60 minutes.")
     @ApiResponse(responseCode = "200", description = "The course.")
     @ApiResponse(responseCode = "400", ref = REF_BAD_REQUEST)
     @ApiResponse(responseCode = "404", ref = REF_NOT_FOUND)
     ResponseEntity<CourseResponseDto> getCourseById(
-            @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId);
+            @Parameter(description = "Course ID.", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") UUID courseId,
+            @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER, description = VIEWER_INSTRUCTOR_ID_DESCRIPTION,
+                    example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
 
     @Operation(operationId = "previewCourse", summary = "Preview a course as a learner",
             description = """
