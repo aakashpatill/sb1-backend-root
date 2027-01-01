@@ -413,8 +413,8 @@ paths:
       tags:
       - Categories
     post:
-      description: "Creates a category at the end of the display order. Names are\
-        \ unique, ignoring case."
+      description: "Admins only. Creates a category at the end of the display order.\
+        \ Names are unique, ignoring case."
       operationId: createCategory
       requestBody:
         content:
@@ -432,17 +432,23 @@ paths:
           description: Category created.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Create a category
       tags:
       - Categories
   /api/v1/category/{id}:
     delete:
-      description: Deletes the category and moves the categories after it up one place
-        in the display order.
+      description: Admins only. Deletes the category and moves the categories after
+        it up one place in the display order.
       operationId: deleteCategory
       parameters:
       - description: Category ID.
@@ -458,10 +464,16 @@ paths:
           description: Category deleted.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Delete a category
       tags:
       - Categories
@@ -494,8 +506,8 @@ paths:
       tags:
       - Categories
     patch:
-      description: "Partial update: only fields present and non-null in the body change.\
-        \ Returns `409` if the update would change nothing."
+      description: "Admins only. Partial update: only fields present and non-null\
+        \ in the body change. Returns `409` if the update would change nothing."
       operationId: updateCategory
       parameters:
       - description: Category ID.
@@ -522,34 +534,29 @@ paths:
           description: The updated category.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Update a category
       tags:
       - Categories
   /api/v1/courses:
     post:
       description: |-
-        Creates a course in `DRAFT` status, owned by the calling instructor.
+        Creates a course in `DRAFT` status, owned by the caller. Needs the `INSTRUCTOR` role.
 
         To attach a thumbnail, first upload it with `createThumbnailUploadUrl`, then send its
         `objectPath` as `thumbnailUrl`. Titles are unique, ignoring case.
       operationId: createCourse
-      parameters:
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       requestBody:
         content:
           application/json:
@@ -566,12 +573,18 @@ paths:
           description: Course created.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Create a course
       tags:
       - Courses
@@ -580,7 +593,8 @@ paths:
       description: |-
         Returns a signed URL (valid for 15 minutes) to upload a course thumbnail straight to storage.
         `PUT` the image to `signedUrl` with `Content-Type: {requiredContentType}`, then send
-        `objectPath` as `thumbnailUrl` in `createCourse`. Allowed types: JPEG, PNG, WEBP.
+        `objectPath` as `thumbnailUrl` in `createCourse`. Allowed types: JPEG, PNG, WEBP. Needs the
+        `INSTRUCTOR` role.
       operationId: createThumbnailUploadUrl
       parameters:
       - description: "Original file name; only a `.jpg`, `.jpeg`, `.png` or `.webp`\
@@ -612,16 +626,23 @@ paths:
           description: Signed upload URL.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Get a thumbnail upload URL
       tags:
       - Courses
   /api/v1/courses/{courseId}:
     get:
       description: "Returns one course by its ID. Only `PUBLISHED` courses are returned,\
-        \ except to their owning instructor, who sees every status; any other course\
-        \ is `404`. `thumbnailUrl` is a fresh signed URL valid for 60 minutes."
+        \ except to their owning instructor (send the bearer token), who sees every\
+        \ status; any other course is `404`. `thumbnailUrl` is a fresh signed URL\
+        \ valid for 60 minutes."
       operationId: getCourse
       parameters:
       - description: Course ID.
@@ -629,16 +650,6 @@ paths:
         in: path
         name: courseId
         required: true
-        schema:
-          type: string
-          format: uuid
-      - description: "ID of the caller, if they are an instructor. Temporary stand-in\
-          \ until authentication is added: the owning instructor also sees courses\
-          \ that are not published."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
         schema:
           type: string
           format: uuid
@@ -651,6 +662,8 @@ paths:
           description: The course.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -665,23 +678,15 @@ paths:
         The course must be `PUBLISHED` (or `ARCHIVED`); a `DRAFT` course is reported as `404`.
         A learner who is not enrolled gets `403`. Correct quiz answers are never included.
 
-        To play a video, open `hlsPlaybackUrl` and send the same `X-Learner-Id` header on
-        playlist requests.
+        Enrollment is decided per course, not by the caller's role: an instructor enrolled in
+        another instructor's course uses this endpoint too. To play a video, open `hlsPlaybackUrl`
+        with the same bearer token on playlist requests.
       operationId: getCourseContent
       parameters:
       - description: Course ID.
         example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
         in: path
         name: courseId
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - description: ID of the learner making the call. Temporary stand-in until authentication
-          is added.
-        example: 00000000-0000-0000-0000-000000000002
-        in: header
-        name: X-Learner-Id
         required: true
         schema:
           type: string
@@ -695,12 +700,16 @@ paths:
           description: The course content.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Get a course's content as an enrolled learner
       tags:
       - Courses
@@ -712,8 +721,7 @@ paths:
         `preview: true`. Only the owning instructor may call it.
 
         Video lessons that have not finished processing are listed with `available: false`.
-        To play a video, open `hlsPlaybackUrl` and send the same `X-Instructor-Id` header on
-        playlist requests.
+        To play a video, open `hlsPlaybackUrl` with the same bearer token on playlist requests.
       operationId: previewCourse
       parameters:
       - description: Course ID.
@@ -721,16 +729,6 @@ paths:
         in: path
         name: courseId
         required: true
-        schema:
-          type: string
-          format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
         schema:
           type: string
           format: uuid
@@ -743,12 +741,16 @@ paths:
           description: The course as a learner sees it.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Preview a course as a learner
       tags:
       - Courses
@@ -770,16 +772,6 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       responses:
         "200":
           content:
@@ -789,6 +781,8 @@ paths:
           description: The published course.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -797,16 +791,18 @@ paths:
           $ref: "#/components/responses/PublishValidationFailed"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Publish a course
       tags:
       - Courses
   /api/v1/courses/{courseId}/sections:
     get:
       description: "Returns the course's sections in display order, each with its\
-        \ lessons. The owning instructor sees every course status, with `hlsPlaybackUrl`\
-        \ and `transcodeErrorMessage`; poll this to follow a video lesson's `videoStatus`\
-        \ while it is transcoded. Everyone else sees only `PUBLISHED` courses (otherwise\
-        \ `404`), without those two fields."
+        \ lessons. The owning instructor (with the bearer token) sees every course\
+        \ status, with `hlsPlaybackUrl` and `transcodeErrorMessage`; poll this to\
+        \ follow a video lesson's `videoStatus` while it is transcoded. Everyone else\
+        \ sees only `PUBLISHED` courses (otherwise `404`), without those two fields."
       operationId: listSections
       parameters:
       - description: Course ID.
@@ -814,16 +810,6 @@ paths:
         in: path
         name: courseId
         required: true
-        schema:
-          type: string
-          format: uuid
-      - description: "ID of the caller, if they are an instructor. Temporary stand-in\
-          \ until authentication is added: the owning instructor also sees courses\
-          \ that are not published."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
         schema:
           type: string
           format: uuid
@@ -838,6 +824,8 @@ paths:
           description: "The sections, in display order."
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -858,16 +846,6 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       requestBody:
         content:
           application/json:
@@ -884,6 +862,8 @@ paths:
           description: Section created.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -892,6 +872,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Add a section to a course
       tags:
       - Sections
@@ -916,27 +898,21 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       responses:
         "204":
           description: Section deleted.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Delete a section
       tags:
       - Sections
@@ -954,16 +930,6 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       responses:
         "200":
           content:
@@ -973,6 +939,8 @@ paths:
           description: "The course, now a draft."
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -981,6 +949,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Unpublish a course
       tags:
       - Courses
@@ -990,15 +960,14 @@ paths:
         Serves the HLS playlists of a `READY` video lesson. Open `hlsPlaybackUrl` (from
         `previewCourse`, `getCourseContent` or the sections list) in an HLS player.
 
-        Who may play: the owning instructor (any course status); anyone, even without a header, for a
+        Who may play: the owning instructor (any course status); anyone, even without a token, for a
         preview lesson of a `PUBLISHED` course; an enrolled user for a `PUBLISHED` or `ARCHIVED`
         course. The decision is made from the course, not from the caller's role, so an instructor
-        enrolled in another instructor's course can play it too. Send at most one of
-        `X-Instructor-Id` or `X-Learner-Id` to say who is calling. In Shaka Player, add the header
-        with a request filter for `MANIFEST` requests only.
+        enrolled in another instructor's course can play it too. In Shaka Player, add
+        `Authorization: Bearer <accessToken>` with a request filter for `MANIFEST` requests only.
 
         Links to other playlists stay relative to this endpoint; segment links are signed GCS
-        URLs that expire after `gcp.storage.read-url-duration-minutes` and need no header.
+        URLs that expire after `gcp.storage.read-url-duration-minutes` and need no token.
         Not cacheable.
       operationId: getHlsPlaylist
       parameters:
@@ -1017,24 +986,6 @@ paths:
         required: true
         schema:
           type: string
-      - description: "ID of the caller, when previewing as the owning instructor.\
-          \ Send this or `X-Learner-Id`, not both."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
-      - description: "ID of the caller, when watching as an enrolled learner. Send\
-          \ this or `X-Instructor-Id`, not both."
-        example: 00000000-0000-0000-0000-000000000002
-        in: header
-        name: X-Learner-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       responses:
         "200":
           content:
@@ -1044,6 +995,8 @@ paths:
           description: The playlist.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -1072,16 +1025,6 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       requestBody:
         content:
           application/json:
@@ -1098,6 +1041,8 @@ paths:
           description: Lesson created; transcoding has started.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -1110,6 +1055,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Create a video lesson
       tags:
       - Video Lessons
@@ -1129,16 +1076,6 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       requestBody:
         content:
           application/json:
@@ -1155,6 +1092,8 @@ paths:
           description: Signed URL that starts the upload.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -1165,6 +1104,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Start a video upload
       tags:
       - Video Lessons
@@ -1805,8 +1746,8 @@ components:
         hlsPlaybackUrl:
           type: string
           description: "HLS playlist URL, relative to the API host. VIDEO lessons\
-            \ that are `available` only. Requests to it must send the same `X-Instructor-Id`\
-            \ or `X-Learner-Id` header as this call."
+            \ that are `available` only. Requests to it must send the same bearer\
+            \ token as this call."
           example: /api/v1/lessons/1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0/hls/master.m3u8
         isPreview:
           type: boolean

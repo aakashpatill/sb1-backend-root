@@ -4,10 +4,11 @@ import io.skilled.skilledit.dto.request.CreateVideoLessonRequestDto;
 import io.skilled.skilledit.dto.request.VideoUploadUrlRequestDto;
 import io.skilled.skilledit.dto.response.VideoLessonResponse;
 import io.skilled.skilledit.dto.response.VideoUploadUrlResponse;
+import io.skilled.skilledit.security.AuthenticatedUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 
@@ -24,6 +25,7 @@ public interface LessonVideoApi {
                     Step 1 of adding a video lesson. Returns a signed URL (valid for 15 minutes) that starts a
                     resumable upload straight to storage; no lesson is created yet. See `VideoUploadUrl` for
                     how to upload. Allowed types: MP4, WEBM, MOV, up to 1 GiB. Only the course's instructor.""")
+    @SecurityRequirement(name = BEARER_AUTH)
     @ApiResponse(responseCode = "200", description = "Signed URL that starts the upload.")
     @ApiResponse(responseCode = "400", ref = REF_VALIDATION_FAILED)
     @ApiResponse(responseCode = "403", ref = REF_FORBIDDEN)
@@ -34,8 +36,7 @@ public interface LessonVideoApi {
             @Parameter(description = "Section ID.", example = "9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f") UUID sectionId,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "The video to upload.", required = true)
             VideoUploadUrlRequestDto dto,
-            @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER, description = INSTRUCTOR_ID_DESCRIPTION,
-                    example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
+            @Parameter(hidden = true) AuthenticatedUser user);
 
     @Operation(operationId = "createVideoLesson", summary = "Create a video lesson",
             description = """
@@ -45,6 +46,7 @@ public interface LessonVideoApi {
 
                     If the stored file is too large or not a supported video, it is deleted and the request fails
                     with `413` or `415`. Only the course's instructor.""")
+    @SecurityRequirement(name = BEARER_AUTH)
     @ApiResponse(responseCode = "201", description = "Lesson created; transcoding has started.")
     @ApiResponse(responseCode = "400", ref = REF_VALIDATION_FAILED)
     @ApiResponse(responseCode = "403", ref = REF_FORBIDDEN)
@@ -56,6 +58,5 @@ public interface LessonVideoApi {
             @Parameter(description = "Section ID.", example = "9b2d7f1e-3c4a-4e5b-8f6a-1d2c3b4a5e6f") UUID sectionId,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "The lesson to create.", required = true)
             CreateVideoLessonRequestDto dto,
-            @Parameter(in = ParameterIn.HEADER, name = INSTRUCTOR_ID_HEADER, description = INSTRUCTOR_ID_DESCRIPTION,
-                    example = INSTRUCTOR_ID_EXAMPLE) UUID instructorId);
+            @Parameter(hidden = true) AuthenticatedUser user);
 }

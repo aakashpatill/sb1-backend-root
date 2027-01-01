@@ -2,6 +2,8 @@ package io.skilled.skilledit.controller;
 
 import io.skilled.skilledit.controller.api.SectionApi;
 import io.skilled.skilledit.dto.request.CreateSectionRequestDto;
+import io.skilled.skilledit.security.AuthenticatedUser;
+import io.skilled.skilledit.security.CurrentUser;
 import io.skilled.skilledit.dto.response.SectionResponseDto;
 import io.skilled.skilledit.service.serviceinterface.SectionService;
 import jakarta.validation.Valid;
@@ -12,8 +14,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
-
-import static io.skilled.skilledit.controller.DevIdentityHeaders.resolveInstructorId;
 
 @RestController
 @RequestMapping("/api/v1/courses/{courseId}/sections")
@@ -27,10 +27,9 @@ public class SectionController implements SectionApi {
     public ResponseEntity<SectionResponseDto> createSection(
             @PathVariable UUID courseId,
             @Valid @RequestBody CreateSectionRequestDto requestDto,
-            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
+            @CurrentUser AuthenticatedUser user
             ) {
-
-        SectionResponseDto response = sectionService.createSection(courseId, requestDto, resolveInstructorId(instructorId));
+        SectionResponseDto response = sectionService.createSection(courseId, requestDto, user.userId());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -38,9 +37,9 @@ public class SectionController implements SectionApi {
     @GetMapping
     public ResponseEntity<List<SectionResponseDto>> getSections(
             @PathVariable UUID courseId,
-            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
+            @CurrentUser(required = false) AuthenticatedUser user
     ) {
-        List<SectionResponseDto> response = sectionService.getSectionsByCourseId(courseId, instructorId);
+        List<SectionResponseDto> response = sectionService.getSectionsByCourseId(courseId, user == null ? null : user.userId());
         return ResponseEntity.ok(response);
     }
 
@@ -49,10 +48,9 @@ public class SectionController implements SectionApi {
     public ResponseEntity<Void> deleteSection(
             @PathVariable UUID courseId,
             @PathVariable UUID sectionId,
-            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
+            @CurrentUser AuthenticatedUser user
     ) {
-
-        sectionService.deleteSection(courseId, sectionId, resolveInstructorId(instructorId));
+        sectionService.deleteSection(courseId, sectionId, user.userId());
         return ResponseEntity.noContent().build();
     }
 

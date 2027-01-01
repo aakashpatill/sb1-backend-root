@@ -103,6 +103,41 @@ public abstract class IntegrationTestSupport {
         return Session.from(result, jsonMapper);
     }
 
+    /** Creates a category (admin only) and returns its ID. */
+    protected UUID createCategory() throws Exception {
+        MvcResult result = mockMvc.perform(auth(json(post("/api/v1/category"),
+                        Map.of("categoryName", "Category " + UUID.randomUUID())), bearer(UUID.randomUUID(), PlatformRole.ADMIN)))
+                .andReturn();
+        assertStatus(result, 201);
+        return UUID.fromString(body(result).path("categoryId").asString());
+    }
+
+    /** Creates a DRAFT course owned by the bearer's user and returns its ID. */
+    protected UUID createCourse(String instructorBearer, UUID categoryId) throws Exception {
+        MvcResult result = mockMvc.perform(auth(json(post("/api/v1/courses"),
+                        Map.of("title", "Course " + UUID.randomUUID(), "categoryId", categoryId)), instructorBearer))
+                .andReturn();
+        assertStatus(result, 201);
+        return UUID.fromString(body(result).path("courseId").asString());
+    }
+
+    /** Adds a section to the course and returns its ID. */
+    protected UUID createSection(String instructorBearer, UUID courseId) throws Exception {
+        MvcResult result = mockMvc.perform(auth(json(post("/api/v1/courses/" + courseId + "/sections"),
+                        Map.of("title", "Section " + UUID.randomUUID())), instructorBearer))
+                .andReturn();
+        assertStatus(result, 201);
+        return UUID.fromString(body(result).path("sectionId").asString());
+    }
+
+    private static void assertStatus(MvcResult result, int expected) throws Exception {
+        int actual = result.getResponse().getStatus();
+        if (actual != expected) {
+            throw new AssertionError("Expected " + expected + " from " + result.getRequest().getRequestURI()
+                    + " but got " + actual + ": " + result.getResponse().getContentAsString());
+        }
+    }
+
     protected MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, Object body) {
         return request.contentType(MediaType.APPLICATION_JSON).content(jsonMapper.writeValueAsString(body));
     }
