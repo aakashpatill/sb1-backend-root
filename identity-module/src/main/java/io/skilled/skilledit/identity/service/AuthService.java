@@ -62,7 +62,7 @@ public class AuthService {
             throw emailTaken();
         }
         UserAccount user = UserAccount.local(email, passwordEncoder.encode(request.password()), request.fullName().trim());
-        if (request.registerAsInstructor()) {
+        if (request.wantsInstructor()) {
             user.requestInstructor();
         }
         adminBootstrap.applyIfBootstrapAdmin(user);
@@ -110,7 +110,7 @@ public class AuthService {
         if (user.getAvatarUrl() == null && google.pictureUrl() != null) {
             user.setAvatarUrl(google.pictureUrl());
         }
-        if (request.registerAsInstructor() && user.getInstructorStatus() == InstructorStatus.NONE) {
+        if (request.wantsInstructor() && user.getInstructorStatus() == InstructorStatus.NONE) {
             user.requestInstructor();
         }
         adminBootstrap.applyIfBootstrapAdmin(user);

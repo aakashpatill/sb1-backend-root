@@ -23,22 +23,24 @@
             <artifactId>core-shared</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <!--
-          BCrypt and Nimbus JWT encode/decode only. The Boot security starters (which lock every endpoint
-          through auto-configuration) come with the SecurityFilterChain.
-        -->
+        <!-- SecurityFilterChain, BCrypt, and JWT validation/minting through Nimbus (no jjwt: it pulls Jackson 2) -->
         <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-crypto</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-oauth2-jose</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
         </dependency>
         <!-- Google ID token verification; version pinned in the root dependencyManagement -->
         <dependency>
             <groupId>com.google.api-client</groupId>
             <artifactId>google-api-client</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

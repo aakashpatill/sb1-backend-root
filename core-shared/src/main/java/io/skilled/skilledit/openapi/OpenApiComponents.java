@@ -17,6 +17,13 @@ public final class OpenApiComponents {
     public static final String TAG_SECTIONS = "Sections";
     public static final String TAG_VIDEO_LESSONS = "Video Lessons";
     public static final String TAG_PLAYBACK = "Playback";
+    public static final String TAG_AUTH = "Auth";
+    public static final String TAG_USERS = "Users";
+    public static final String TAG_ADMIN = "Admin";
+    public static final String TAG_ENROLLMENTS = "Enrollments";
+
+    // Security scheme: `Authorization: Bearer <accessToken>`, for @SecurityRequirement(name = BEARER_AUTH)
+    public static final String BEARER_AUTH = "bearerAuth";
 
     // X-Instructor-Id header. Declared inline on each operation: OpenAPI forbids the in/name/schema siblings
     // springdoc would add next to a $ref to a parameter component.
@@ -35,6 +42,7 @@ public final class OpenApiComponents {
 
     // Responses
     public static final String BAD_REQUEST = "BadRequest";
+    public static final String UNAUTHORIZED = "Unauthorized";
     public static final String VALIDATION_FAILED = "ValidationFailed";
     public static final String FORBIDDEN = "Forbidden";
     public static final String NOT_FOUND = "NotFound";
@@ -47,6 +55,7 @@ public final class OpenApiComponents {
     // Full references, for @ApiResponse(ref = ...)
     private static final String RESPONSES = "#/components/responses/";
     public static final String REF_BAD_REQUEST = RESPONSES + BAD_REQUEST;
+    public static final String REF_UNAUTHORIZED = RESPONSES + UNAUTHORIZED;
     public static final String REF_VALIDATION_FAILED = RESPONSES + VALIDATION_FAILED;
     public static final String REF_FORBIDDEN = RESPONSES + FORBIDDEN;
     public static final String REF_NOT_FOUND = RESPONSES + NOT_FOUND;

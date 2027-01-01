@@ -13,8 +13,13 @@ public record GoogleSignInRequest(
 
         @Schema(description = "Ask to become an instructor (only applies if `instructorStatus` is `NONE`).",
                 defaultValue = "false")
-        boolean registerAsInstructor
+        // Boolean, not boolean: Jackson 3 rejects a missing primitive, and the checkbox is optional
+        Boolean registerAsInstructor
 ) {
+    public boolean wantsInstructor() {
+        return Boolean.TRUE.equals(registerAsInstructor);
+    }
+
     @Override
     public String toString() {
         return "GoogleSignInRequest[idToken=[REDACTED], registerAsInstructor=" + registerAsInstructor + "]";

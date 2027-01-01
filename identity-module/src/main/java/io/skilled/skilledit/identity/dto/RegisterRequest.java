@@ -24,8 +24,18 @@ public record RegisterRequest(
 
         @Schema(description = "Ask to become an instructor. The account starts with `instructorStatus` `PENDING` "
                 + "and gets the `INSTRUCTOR` role once an admin approves.", defaultValue = "false")
-        boolean registerAsInstructor
+        // Boolean, not boolean: Jackson 3 rejects a missing primitive, and the checkbox is optional
+        Boolean registerAsInstructor
 ) {
+    public RegisterRequest {
+        // Trim before @Email runs, so " Ada@Example.com " is accepted and normalized
+        email = email == null ? null : email.trim();
+    }
+
+    public boolean wantsInstructor() {
+        return Boolean.TRUE.equals(registerAsInstructor);
+    }
+
     @Override
     public String toString() {
         return "RegisterRequest[email=" + email + ", password=[REDACTED], fullName=" + fullName
