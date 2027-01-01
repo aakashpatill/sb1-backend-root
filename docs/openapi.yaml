@@ -46,6 +46,9 @@ tags:
 - description: "HLS playback of video lessons, with the same access rules as the course\
     \ content."
   name: Playback
+- description: "Joining a course: learner requests, reviewed by an admin (or the course's\
+    \ instructor, when allowed)."
+  name: Enrollments
 paths:
   /api/v1/admin/instructors:
     get:
@@ -713,6 +716,45 @@ paths:
       summary: Get a course's content as an enrolled learner
       tags:
       - Courses
+  /api/v1/courses/{courseId}/enrollments:
+    post:
+      description: |-
+        Creates a `PENDING` enrollment for the caller in a `PUBLISHED` course. An admin reviews it
+        (or, when `skilledit.enrollment.allow-instructor-approval` is on, the course's instructor).
+        Any signed-in user may enroll, instructors included, except in their own course.
+        After a rejection or revocation the same request starts a new review.
+      operationId: requestEnrollment
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrollment"
+          description: Enrollment requested.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Ask to join a course
+      tags:
+      - Enrollments
   /api/v1/courses/{courseId}/preview:
     get:
       description: |-
@@ -954,6 +996,155 @@ paths:
       summary: Unpublish a course
       tags:
       - Courses
+  /api/v1/enrollments:
+    get:
+      description: |-
+        The review queue, oldest request first. Admins see every course. Instructors see their own
+        courses only when `skilledit.enrollment.allow-instructor-approval` is on; otherwise `403`.
+      operationId: listEnrollments
+      parameters:
+      - description: Only enrollments in this status.
+        example: PENDING
+        in: query
+        name: status
+        required: false
+        schema:
+          $ref: "#/components/schemas/EnrollmentStatus"
+      - description: Only enrollments in this course.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: query
+        name: courseId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Enrollment"
+          description: Matching enrollments.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: List enrollments to review
+      tags:
+      - Enrollments
+  /api/v1/enrollments/me:
+    get:
+      description: "The caller's enrollments in every status, newest request first."
+      operationId: listMyEnrollments
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Enrollment"
+          description: The caller's enrollments.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: List my enrollments
+      tags:
+      - Enrollments
+  /api/v1/enrollments/{enrollmentId}/approve:
+    post:
+      description: |-
+        Moves a `PENDING` enrollment to `APPROVED`: the learner can now open the course content
+        and play its videos. An enrollment the caller may not review is reported as `404`.
+      operationId: approveEnrollment
+      parameters:
+      - description: Enrollment ID.
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        in: path
+        name: enrollmentId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrollment"
+          description: The approved enrollment.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Approve an enrollment
+      tags:
+      - Enrollments
+  /api/v1/enrollments/{enrollmentId}/reject:
+    post:
+      description: |-
+        Moves a `PENDING` enrollment to `REJECTED`, with an optional reason for the learner, who
+        may ask again later. An enrollment the caller may not review is reported as `404`.
+      operationId: rejectEnrollment
+      parameters:
+      - description: Enrollment ID.
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        in: path
+        name: enrollmentId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentReviewRequest"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrollment"
+          description: The rejected enrollment.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Reject an enrollment
+      tags:
+      - Enrollments
   /api/v1/lessons/{lessonId}/hls/{path}:
     get:
       description: |-
@@ -1622,6 +1813,69 @@ components:
       required:
       - objectPath
       - title
+    Enrollment:
+      type: object
+      description: A learner's access to one course.
+      properties:
+        courseId:
+          type: string
+          format: uuid
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        enrollmentId:
+          type: string
+          format: uuid
+          example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        learnerId:
+          type: string
+          format: uuid
+          example: 9b2f4d1a-6c3e-4f7a-8d5b-2e1c0a9f8b7d
+        rejectionReason:
+          type: string
+          description: "Why the request was rejected, when a reason was given."
+          example: Course is full
+        requestedAt:
+          type: string
+          format: date-time
+          example: 2027-01-01T10:00:00Z
+        reviewedAt:
+          type: string
+          format: date-time
+          example: 2027-01-02T09:30:00Z
+        reviewedBy:
+          type: string
+          format: uuid
+          description: Admin or instructor who reviewed the request.
+          example: 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+        status:
+          $ref: "#/components/schemas/EnrollmentStatus"
+      required:
+      - courseId
+      - enrollmentId
+      - learnerId
+      - requestedAt
+      - status
+    EnrollmentReviewRequest:
+      type: object
+      description: Optional note sent with a rejection.
+      properties:
+        reason:
+          type: string
+          description: Shown to the learner.
+          example: Course is full
+          maxLength: 500
+          minLength: 0
+    EnrollmentStatus:
+      type: string
+      description: |-
+        * `PENDING`: requested, waiting for review
+        * `APPROVED`: the learner can view the course content and play its videos
+        * `REJECTED`: turned down; the learner may request again
+        * `REVOKED`: access was taken away; the learner may request again
+      enum:
+      - PENDING
+      - APPROVED
+      - REJECTED
+      - REVOKED
     FieldError:
       type: object
       description: One field that failed validation.

@@ -85,3 +85,6 @@ skilledit:
     cors:
       # Comma-separated origins of the web app
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  enrollment:
+    # false: only admins review enrollment requests. true: a course's own instructor may review them too.
+    allow-instructor-approval: ${ENROLLMENT_ALLOW_INSTRUCTOR_APPROVAL:false}
