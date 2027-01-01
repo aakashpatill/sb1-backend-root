@@ -26,7 +26,8 @@ transcoder:
     gcp-key-path: ${TRANSCODER_LOCAL_GCP_KEY_PATH:/Users/saiprasadchandrakantkulkarni/Desktop/my_projects/course-storage-key.json}
     # Use an absolute path (e.g. /usr/local/bin/docker) if the IDE's PATH has no docker
     docker-binary: ${TRANSCODER_DOCKER_BINARY:docker}
-    upload-concurrency: 4
+    # 2 keeps each upload fast enough on a slow uplink; 4 caused GCS read timeouts locally
+    upload-concurrency: ${TRANSCODER_UPLOAD_CONCURRENCY:2}
     launch-timeout-seconds: 30
 
 catalog:
