@@ -4,6 +4,8 @@ import io.skilled.skilledit.properties.GcpStorageProperties;
 import io.skilled.skilledit.properties.TranscoderProperties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,11 +30,21 @@ class LocalDockerJobLauncherTest {
     private static final UUID SECTION_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID LESSON_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String PUBLISHED_READY_LOGS = """
+            2027-01-02T09:35:28Z  INFO 1 --- [main] c.skilledit.worker.TranscodeJobRunner : Job succeeded in 42s
+            2027-01-02T09:35:29Z  INFO 1 --- [main] c.skilledit.worker.PubSubEventPublisher : Published TranscodeEvent \
+            (status=READY, messageId=123): {"courseId":"11111111-1111-1111-1111-111111111111",\
+            "lessonId":"33333333-3333-3333-3333-333333333333","status":"READY","hlsManifestUrl":"c/s/l/master.m3u8",\
+            "durationSeconds":6,"errorMessage":null}
+            2027-01-02T09:35:29Z  INFO 1 --- [main] com.skilledit.worker.WorkspaceManager : Cleaned up workspace /tmp/x
+            """;
+
     private final LessonTranscodeStatusService statusService = mock(LessonTranscodeStatusService.class);
 
     @Test
     void buildsDetachedDockerRunCommandWithoutRm() {
-        LocalDockerJobLauncher launcher = new LocalDockerJobLauncher(props("/keys/sa.json"), gcp(), statusService);
+        LocalDockerJobLauncher launcher = new LocalDockerJobLauncher(props("/keys/sa.json"), gcp(), statusService, JSON);
         String rawUri = "gs://raw-bucket/" + COURSE_ID + "/" + SECTION_ID + "/f.mp4";
 
         List<String> command = launcher.buildCommand("transcode-x", COURSE_ID, SECTION_ID, LESSON_ID, rawUri);
@@ -55,7 +67,7 @@ class LocalDockerJobLauncherTest {
     @Test
     void missingKeyFileFailsBeforeRunningDocker() {
         LocalDockerJobLauncher launcher =
-                new LocalDockerJobLauncher(props("/definitely/not/here.json"), gcp(), statusService);
+                new LocalDockerJobLauncher(props("/definitely/not/here.json"), gcp(), statusService, JSON);
 
         assertThatThrownBy(() -> launcher.launch(COURSE_ID, SECTION_ID, LESSON_ID, "gs://b/o.mp4"))
                 .isInstanceOf(TranscodeLaunchException.class)
@@ -84,13 +96,55 @@ class LocalDockerJobLauncherTest {
     }
 
     @Test
-    void zeroExitDoesNotMarkFailedButRemovesContainer(@TempDir Path dir) throws IOException {
-        FakeDockerLauncher launcher = new FakeDockerLauncher(key(dir), ok("container-id"), ok("0"), ok(""));
+    void zeroExitAppliesThePublishedEventFromTheLogs(@TempDir Path dir) throws IOException {
+        FakeDockerLauncher launcher = new FakeDockerLauncher(key(dir),
+                ok("container-id"), ok("0"), ok(PUBLISHED_READY_LOGS), ok(""));
+
+        launcher.launch(COURSE_ID, SECTION_ID, LESSON_ID, "gs://b/o.mp4");
+
+        ArgumentCaptor<TranscodeEventPayload> captor = ArgumentCaptor.forClass(TranscodeEventPayload.class);
+        verify(statusService).applyTranscodeResult(captor.capture());
+        assertThat(captor.getValue().lessonId()).isEqualTo(LESSON_ID);
+        assertThat(captor.getValue().isReady()).isTrue();
+        assertThat(captor.getValue().hlsManifestUrl()).isEqualTo("c/s/l/master.m3u8");
+        assertThat(captor.getValue().durationSeconds()).isEqualTo(6);
+        verify(statusService, never()).markFailed(any(), any());
+        assertThat(launcher.calls).extracting(c -> c.get(1)).containsExactly("run", "wait", "logs", "rm");
+    }
+
+    @Test
+    void zeroExitWithoutPublishedEventMarksFailed(@TempDir Path dir) throws IOException {
+        FakeDockerLauncher launcher = new FakeDockerLauncher(key(dir),
+                ok("container-id"), ok("0"), ok("INFO Job succeeded\nINFO Cleaned up workspace"), ok(""));
+
+        launcher.launch(COURSE_ID, SECTION_ID, LESSON_ID, "gs://b/o.mp4");
+
+        verify(statusService).markFailed(LESSON_ID, LocalDockerJobLauncher.NO_EVENT_MESSAGE);
+        verify(statusService, never()).applyTranscodeResult(any());
+        assertThat(launcher.calls).extracting(c -> c.get(1)).containsExactly("run", "wait", "logs", "rm");
+    }
+
+    @Test
+    void zeroExitWithUnreadableLogsLeavesStatusAlone(@TempDir Path dir) throws IOException {
+        FakeDockerLauncher launcher = new FakeDockerLauncher(key(dir),
+                ok("container-id"), ok("0"), new LocalDockerJobLauncher.DockerResult(1, "No such container"), ok(""));
 
         launcher.launch(COURSE_ID, SECTION_ID, LESSON_ID, "gs://b/o.mp4");
 
         verify(statusService, never()).markFailed(any(), any());
-        assertThat(launcher.calls).extracting(c -> c.get(1)).containsExactly("run", "wait", "rm");
+        verify(statusService, never()).applyTranscodeResult(any());
+    }
+
+    @Test
+    void zeroExitIgnoresAnEventForAnotherLesson(@TempDir Path dir) throws IOException {
+        String otherLesson = PUBLISHED_READY_LOGS.replace(LESSON_ID.toString(), UUID.randomUUID().toString());
+        FakeDockerLauncher launcher = new FakeDockerLauncher(key(dir),
+                ok("container-id"), ok("0"), ok(otherLesson), ok(""));
+
+        launcher.launch(COURSE_ID, SECTION_ID, LESSON_ID, "gs://b/o.mp4");
+
+        verify(statusService, never()).applyTranscodeResult(any());
+        verify(statusService, never()).markFailed(any(), any());
     }
 
     @Test
@@ -128,7 +182,7 @@ class LocalDockerJobLauncherTest {
         private final Deque<DockerResult> answers;
 
         FakeDockerLauncher(String keyPath, DockerResult... answers) {
-            super(props(keyPath), gcp(), statusService);
+            super(props(keyPath), gcp(), statusService, JSON);
             this.answers = new ArrayDeque<>(List.of(answers));
         }
 
