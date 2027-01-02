@@ -3,7 +3,6 @@ package io.skilled.skilledit.service.serviceimplementation;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.skilled.skilledit.access.CourseAccessPolicy;
-import io.skilled.skilledit.access.CourseViewer;
 import io.skilled.skilledit.domain.Course;
 import io.skilled.skilledit.domain.Lesson;
 import io.skilled.skilledit.exception.LessonNotFoundException;
@@ -12,6 +11,7 @@ import io.skilled.skilledit.repository.LessonRepository;
 import io.skilled.skilledit.service.serviceinterface.HlsPlaybackService;
 import io.skilled.skilledit.service.serviceinterface.VideoStorageService;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -60,21 +60,23 @@ public class HlsPlaybackServiceImpl implements HlsPlaybackService {
     }
 
     @Override
-    public String renderPlaylist(UUID lessonId, String relativePath, CourseViewer viewer) {
+    public String renderPlaylist(UUID lessonId, String relativePath, @Nullable UUID userId) {
         String path = validatePlaylistPath(relativePath);
         // Checked on every request, before the cache: the cache is shared by all viewers of the lesson.
-        Course course = lessonRepository.findCourseByLessonId(lessonId)
+        Lesson lesson = lessonRepository.findWithCourseByLessonId(lessonId)
                 .orElseThrow(() -> new LessonNotFoundException(lessonId));
-        courseAccessPolicy.requireCanView(course, viewer);
+        Course course = lesson.getSection().getCourse();
+        courseAccessPolicy.requireCanStream(course, lesson, userId);
         // get(key, loader) runs the loader once per key: a burst of viewers signs a playlist only once.
         // Exceptions are not cached, so a lesson that becomes READY later is picked up on the next call.
-        return playlistCache.get(lessonId + ":" + path, key -> load(lessonId, path));
+        return playlistCache.get(lessonId + ":" + path, key -> load(lesson, path));
     }
 
-    private String load(UUID lessonId, String path) {
-        Lesson lesson = lessonRepository.findById(lessonId)
-                .filter(HlsPlaybackService::isPlayable)
-                .orElseThrow(() -> new LessonNotFoundException(lessonId));
+    private String load(Lesson lesson, String path) {
+        UUID lessonId = lesson.getLessonId();
+        if (!HlsPlaybackService.isPlayable(lesson)) {
+            throw new LessonNotFoundException(lessonId);
+        }
 
         String manifestKey = lesson.getHlsManifestUrl();
         String baseDir = manifestKey.substring(0, manifestKey.lastIndexOf('/') + 1);

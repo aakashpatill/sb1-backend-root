@@ -57,3 +57,34 @@ springdoc:
     display-request-duration: true
     display-operation-id: true
     persist-authorization: true
+
+skilledit:
+  security:
+    jwt:
+      # Written as `iss` and required on every access token
+      issuer: ${JWT_ISSUER:http://localhost:8081}
+      access-token-ttl: 15m
+      # PKCS#8 / X.509 PEMs (literal \n allowed). Leave both empty locally to use a key pair generated at startup.
+      private-key-pem: ${JWT_PRIVATE_KEY_PEM:}
+      public-key-pem: ${JWT_PUBLIC_KEY_PEM:}
+      # Set to false in production so a missing key fails startup instead of silently using a throwaway key
+      ephemeral-keys-if-missing: ${JWT_EPHEMERAL_KEYS_IF_MISSING:true}
+    refresh:
+      ttl: 14d
+      cookie-name: skilledit_rt
+      cookie-path: /api/v1/auth
+      # true when served over HTTPS
+      cookie-secure: ${REFRESH_COOKIE_SECURE:false}
+      same-site: Lax
+    google:
+      # Comma-separated OAuth client IDs (token audience). Empty disables Google sign-in.
+      client-ids: ${GOOGLE_CLIENT_IDS:}
+    bootstrap:
+      # This user becomes an admin (LEARNER + INSTRUCTOR + ADMIN) on startup or when they sign up
+      admin-email: ${BOOTSTRAP_ADMIN_EMAIL:sai@gmail.com}
+    cors:
+      # Comma-separated origins of the web app
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  enrollment:
+    # false: only admins review enrollment requests. true: a course's own instructor may review them too.
+    allow-instructor-approval: ${ENROLLMENT_ALLOW_INSTRUCTOR_APPROVAL:false}

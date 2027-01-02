@@ -20,14 +20,14 @@ The root `pom.xml` is a parent POM with six modules:
 
 | Module | Status | What it holds |
 |---|---|---|
-| `app-runner` | Active | The Spring Boot entry point (`SkilleditApplication`), server config (`application.yaml`, port **8081**), OpenAPI setup, integration tests. Depends on `catalog-module` and `identity-module`. |
+| `app-runner` | Active | The Spring Boot entry point (`SkilleditApplication`), server config (`application.yaml`, port **8081**), OpenAPI setup, integration tests. Depends on `catalog-module`, `identity-module` and `enrollment-module`. |
 | `catalog-module` | Active | Nearly all of the current logic: categories, courses, sections, lessons, thumbnail and video upload, transcoding integration, HLS playback, access rules, DB migrations. |
-| `identity-module` | Placeholder | Only a `pom.xml` (JWT and Google API client dependencies), meant for authentication. |
-| `enrollment-module` | Placeholder | Only a `pom.xml`, meant for enrollments. Until it exists, nobody is enrolled (see `EnrollmentChecker` below). |
+| `identity-module` | Active | Accounts, sign-up and sign-in (password or Google), access tokens and refresh cookies, the Spring Security filter chain, instructor approval and admin tools. |
+| `enrollment-module` | Active | Enrollment requests and their review; provides the `EnrollmentChecker` that catalog uses for content and playback access. |
 | `tracker-module` | Placeholder | Only a `pom.xml`, meant for learner progress. |
-| `core-shared` | Placeholder | Only a `pom.xml`, meant for shared code. |
+| `core-shared` | Active | The principal contract (`AuthenticatedUser`, `PlatformRole`, `@CurrentUser`) and shared OpenAPI constants. No Spring Security, so catalog stays free of it. |
 
-There is no login yet: endpoints identify the caller with the `X-Instructor-Id` or `X-Learner-Id` header.
+Callers sign in and send `Authorization: Bearer <accessToken>`; see [Authentication](#authentication).
 
 ### Runtime pieces
 
@@ -226,7 +226,15 @@ settings are in `catalog-module/src/main/resources/application.yml`. These envir
 | `TRANSCODER_DOCKER_BINARY` | `docker` | Use an absolute path if your IDE's PATH has no docker |
 | `TRANSCODER_STATUS_SUBSCRIPTION` | `core-be-transcode-status-sub-dev` | Pub/Sub subscription for worker events |
 | `TRANSCODER_PUBSUB_ENABLED` | `true` | Set to `false` to skip the subscriber (e.g. tests) |
-| `CATALOG_DEV_ALLOW_ALL_ENROLLMENTS` | `false` | Set to `true` to treat everyone as enrolled |
+| `CATALOG_DEV_ALLOW_ALL_ENROLLMENTS` | `false` | Only used when enrollment-module is absent: `true` treats everyone as enrolled |
+| `JWT_ISSUER` | `http://localhost:8081` | `iss` of access tokens, checked on every request |
+| `JWT_PRIVATE_KEY_PEM` / `JWT_PUBLIC_KEY_PEM` | empty | RSA key pair (PKCS#8 / X.509 PEM, literal `\n` allowed) that signs access tokens |
+| `JWT_EPHEMERAL_KEYS_IF_MISSING` | `true` | Without PEMs, generate a key pair at startup (tokens die on restart). Set `false` in production |
+| `REFRESH_COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
+| `GOOGLE_CLIENT_IDS` | empty | Comma-separated OAuth client IDs accepted for Google sign-in; empty rejects every Google token |
+| `BOOTSTRAP_ADMIN_EMAIL` | empty | This account becomes an admin on startup or when it signs up |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated web app origins (credentials allowed) |
+| `ENROLLMENT_ALLOW_INSTRUCTOR_APPROVAL` | `false` | `true` lets a course's own instructor review its enrollments, besides admins |
 | `SPRINGDOC_ENABLED` | `true` | Set to `false` to hide the spec and Swagger UI |
 
 The thumbnails bucket (`skilledit-thumbnails-dev`), the 1 GB video limit and the signed-URL lifetimes are set in the
@@ -240,23 +248,67 @@ All endpoints are under `/api/v1`. See [`docs/openapi.yaml`](docs/openapi.yaml) 
 
 | Method | Path | What it does |
 |---|---|---|
-| GET | `/category` | List categories |
-| POST | `/category` | Create a category |
-| GET / PATCH / DELETE | `/category/{id}` | Get, update or delete a category |
-| POST | `/courses` | Create a course |
-| GET | `/courses/upload-url` | Get a thumbnail upload URL |
-| GET | `/courses/{courseId}` | Get a course |
-| POST | `/courses/{courseId}/publish` | Publish a course (checked for completeness first) |
-| POST | `/courses/{courseId}/unpublish` | Unpublish a course |
-| GET | `/courses/{courseId}/preview` | Instructor preview of the content (`X-Instructor-Id`) |
-| GET | `/courses/{courseId}/content` | Content for an enrolled learner (`X-Learner-Id`) |
-| GET / POST | `/courses/{courseId}/sections` | List sections, or add one |
-| DELETE | `/courses/{courseId}/sections/{sectionId}` | Delete a section |
-| POST | `/sections/{sectionId}/lessons/video/upload-url` | Start a video upload |
-| POST | `/sections/{sectionId}/lessons/video` | Create a video lesson from the uploaded file |
-| GET | `/lessons/{lessonId}/hls/{path}` | HLS playlist proxy (see [HLS playback](#hls-playback)) |
+"Who" is checked from the access token: **public** needs none, **signed in** any role, and the rest the role named
+(an admin also has the instructor and learner roles). "Owner" is the course's instructor.
 
-The sections below go deeper into the API docs, course content access and HLS playback.
+| Method | Path | Who | What it does |
+|---|---|---|---|
+| POST | `/auth/register`, `/auth/login`, `/auth/google` | public | Sign up or sign in; sets the refresh cookie |
+| POST | `/auth/refresh`, `/auth/logout` | refresh cookie | Rotate the refresh token, or end the session |
+| GET | `/auth/me` | signed in | The caller's account |
+| POST | `/users/me/request-instructor` | signed in | Apply (again) to become an instructor |
+| GET | `/admin/instructors?status=` | admin | Instructor applications (`PENDING` by default) |
+| POST | `/admin/instructors/{userId}/approve` / `reject` | admin | Review an application |
+| POST | `/admin/users/{userId}/make-admin` | admin | Grant the admin role |
+| GET | `/admin/users?q=&role=&status=&instructorStatus=&page=&size=` | admin | Search users (paged, newest first) |
+| GET | `/admin/users/lookup?ids=` | admin | Up to 100 users by ID (names for the enrollment queue) |
+| POST | `/admin/users/{userId}/suspend` / `reactivate` | admin | Block or restore sign-in; suspending ends every session (admins and yourself cannot be suspended) |
+| GET | `/admin/courses?q=&status=&instructorId=&page=&size=` | admin | All courses in any status (paged) |
+| POST | `/admin/courses/{courseId}/unpublish` | admin | Take any course down (`PUBLISHED` -> `DRAFT`) |
+| GET | `/category`, `/category/{id}` | public | List or get categories |
+| POST / PATCH / DELETE | `/category`, `/category/{id}` | admin | Create, update or delete a category |
+| POST | `/courses` | instructor | Create a course |
+| GET | `/courses/upload-url` | instructor | Get a thumbnail upload URL |
+| GET | `/courses/{courseId}` | public | Get a course (drafts: owner only) |
+| POST | `/courses/{courseId}/publish`, `/unpublish` | owner | Publish (checked for completeness first) or unpublish |
+| GET | `/courses/{courseId}/preview` | owner | Preview the content as a learner sees it |
+| GET | `/courses/{courseId}/content` | approved enrollment | The course content |
+| GET | `/courses/{courseId}/sections` | public | List sections (drafts: owner only; playback URLs: owner only) |
+| POST / DELETE | `/courses/{courseId}/sections`, `/sections/{sectionId}` | owner | Add or delete a section |
+| POST | `/sections/{sectionId}/lessons/video/upload-url`, `/lessons/video` | owner | Upload a video and create the lesson |
+| GET | `/lessons/{lessonId}/hls/{path}` | see [HLS playback](#hls-playback) | HLS playlist proxy |
+| POST | `/courses/{courseId}/enrollments` | signed in | Ask to join a published course |
+| GET | `/enrollments/me` | signed in | The caller's enrollments |
+| GET | `/enrollments?status=&courseId=&learnerId=` | admin (or owner, when allowed) | The review queue (with course titles) |
+| POST | `/enrollments/{id}/approve` / `reject` | admin (or owner, when allowed) | Review a request |
+| POST | `/enrollments/{id}/revoke` | admin | Take an approved learner's access away |
+
+The sections below go deeper into authentication, the API docs, course content access and HLS playback.
+
+## Authentication
+
+Spring Security runs as an OAuth2 resource server that trusts only its own tokens (identity-module,
+`SecurityConfig`). Sessions, CSRF tokens, form login and HTTP Basic are off.
+
+- **Access token:** an RS256 JWT, valid 15 minutes, returned in the JSON body of register, login, Google sign-in
+  and refresh. Send it as `Authorization: Bearer <accessToken>`. Its claims are `sub` (user ID), `email` and
+  `roles`. Keep it in memory only, not in `localStorage`.
+- **Refresh token:** a random value in the `skilledit_rt` cookie (`HttpOnly`, `SameSite=Lax`,
+  `Path=/api/v1/auth`, 14 days); only its SHA-256 hash is stored. Every `POST /auth/refresh` replaces it. Reusing
+  an old one revokes the whole session family (theft detection), so the web app must run one refresh at a time
+  (single-flight), including across React StrictMode double effects. Call it with `credentials: 'include'`.
+- **When to refresh:** on app start, and whenever a call returns `401` (expired or invalid token), then retry once.
+  A bad token is `401` even on public endpoints, so the client never silently acts as anonymous.
+- **Roles:** everyone is a `LEARNER`. Ticking "register as instructor" (sign-up or Google) makes the account
+  `PENDING`; an admin approves it, which adds `INSTRUCTOR`. Roles sit in the access token, so a change shows up
+  after the next refresh. `BOOTSTRAP_ADMIN_EMAIL` names the first admin.
+- **Google:** the web app sends the Google ID token to `/auth/google`. The account is found by Google ID, then by
+  email. An unverified password sign-up with the same email is taken over (its password is removed), so nobody
+  can squat an email before its owner signs in with Google.
+- Errors from the filter chain are RFC 9457 problems like the rest of the API (`401` with `WWW-Authenticate:
+  Bearer`, `403`).
+
+In Swagger UI, call `register` or `login`, copy `accessToken`, and paste it into **Authorize**.
 
 ## API documentation
 
@@ -310,13 +362,18 @@ if an operation has no `operationId`, summary, description, tag or `500` respons
 
 | Endpoint | Who | Course status |
 |---|---|---|
-| `GET /api/v1/courses/{courseId}/preview` (header `X-Instructor-Id`) | The owning instructor | Any (`DRAFT` included) |
-| `GET /api/v1/courses/{courseId}/content` (header `X-Learner-Id`) | An enrolled learner | `PUBLISHED` or `ARCHIVED`; `DRAFT` is `404` |
+| `GET /api/v1/courses/{courseId}/preview` | The owning instructor | Any (`DRAFT` included) |
+| `GET /api/v1/courses/{courseId}/content` | A user with an `APPROVED` enrollment | `PUBLISHED` or `ARCHIVED`; `DRAFT` is `404` |
 
 Both return the same `CourseContent` body (`preview` is `true` for the instructor), so the preview shows exactly what a
 learner will see. Correct quiz answers, video status and transcode errors are never included. The rules live in
-`CourseAccessPolicy`; enrollment is looked up through the `EnrollmentChecker` interface. Until enrollment-module
-provides one, nobody is enrolled: set `CATALOG_DEV_ALLOW_ALL_ENROLLMENTS=true` locally to try the learner view.
+`CourseAccessPolicy`; enrollment is looked up through the `EnrollmentChecker` interface, which enrollment-module
+implements (`JpaEnrollmentChecker`: only `APPROVED` counts).
+
+Access comes from the enrollment, not from the caller's roles: an instructor enrolled in another instructor's
+course uses `/content` and plays its videos like any learner. To enroll, `POST /courses/{courseId}/enrollments`;
+an admin approves it (`POST /enrollments/{id}/approve`). With `ENROLLMENT_ALLOW_INSTRUCTOR_APPROVAL=true` the
+course's own instructor may review too; the endpoints stay the same.
 
 ## HLS playback
 
@@ -326,14 +383,15 @@ and replaces each segment link with a signed GCS URL, so the player downloads se
 Rendered playlists are cached for `gcp.storage.hls-playlist-cache-minutes` (default 10), which must stay below
 `gcp.storage.read-url-duration-minutes` (default 60).
 
-Every playlist request must send `X-Instructor-Id` or `X-Learner-Id`, and is checked with the same rules as the
-course content, even when the playlist is cached. With Shaka Player, add the header to manifest requests only:
-segment URLs are already signed, and a custom header there would trigger a CORS preflight that GCS rejects.
+Every playlist request is checked before the cache, with the course content rules: the owner always; anyone
+(no token needed) for a preview lesson of a `PUBLISHED` course; otherwise an `APPROVED` enrollment. With Shaka
+Player, add the access token to manifest requests only: segment URLs are already signed, and an `Authorization`
+header there would trigger a CORS preflight that GCS rejects.
 
 ```js
 player.getNetworkingEngine().registerRequestFilter((type, request) => {
   if (type === shaka.net.NetworkingEngine.RequestType.MANIFEST) {
-    request.headers['X-Learner-Id'] = learnerId; // X-Instructor-Id when previewing
+    request.headers['Authorization'] = `Bearer ${getAccessToken()}`; // read it per request: it is refreshed
   }
 });
 ```
@@ -371,12 +429,15 @@ and that can still go through the proxy. A CDN with signed cookies is the next s
 
 ## Database
 
-- PostgreSQL. The schema is managed by **Flyway**. Migrations are in
-  `catalog-module/src/main/resources/db/migration` and named `V<yyyyMMddHHmmss>__<description>.sql`.
+- PostgreSQL. The schema is managed by **Flyway**. Each module keeps its migrations in its own
+  `src/main/resources/db/migration` (catalog, identity, enrollment); they share one version sequence, named
+  `V<yyyyMMddHHmmss>__<description>.sql`. Only app-runner has an `application.yaml`: a second one in another
+  module would shadow it.
 - Hibernate runs with `ddl-auto: validate`: it never changes the schema, it only checks that the entities match.
   Every entity change needs a new migration.
 - Tables cover categories, courses, sections and lessons (with quiz questions and options, and lesson resources). The video columns are the
   raw GCS path, size and content type, `video_status`, the HLS manifest key, the duration and the transcode error.
+  identity adds `users`, `user_roles` and `refresh_tokens`; enrollment adds `enrollments`.
 
 ## Tests
 
@@ -385,9 +446,11 @@ and that can still go through the proxy. A CDN with signed cookies is the next s
 ```
 
 - `catalog-module` has unit tests for the access policy, mappers, publish validation, HLS playback and the
-  transcoding classes.
-- `app-runner` has the integration tests (`SkilleditApplicationTests`, `OpenApiSpecExportTest`). They start
-  PostgreSQL with **Testcontainers**, so Docker must be running, and they also need the local GCP key.
+  transcoding classes. `identity-module` and `enrollment-module` unit-test their services, policies and tokens.
+- `app-runner` has the integration tests: context, `OpenApiSpecExportTest`, `SecurityRulesTest`, `AuthFlowTest`,
+  `CatalogAuthorizationTest`, `EnrollmentFlowTest` and the end-to-end `LearningJourneyTest`. They share one Spring
+  context (`IntegrationTestSupport`), start PostgreSQL with **Testcontainers** (`postgres:16-alpine`), so Docker must
+  be running, and they also need the local GCP key. Storage and Google are mocked.
 
 ## Project layout (`catalog-module`)
 

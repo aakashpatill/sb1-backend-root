@@ -4,8 +4,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Who is looking at a course's content. Built by controllers from the {@code X-Instructor-Id} /
- * {@code X-Learner-Id} headers until authentication exists; only that construction changes then.
+ * Who is looking at a course's content, and in which capacity. Built by controllers from the authenticated
+ * user; the endpoint decides the role (instructor preview or learner view), not the user's account roles.
  */
 public record CourseViewer(UUID userId, Role role) {
 

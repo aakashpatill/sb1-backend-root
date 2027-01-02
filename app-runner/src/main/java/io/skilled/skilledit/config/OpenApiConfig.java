@@ -13,6 +13,7 @@ import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import io.swagger.v3.oas.models.tags.Tag;
 import org.springdoc.core.customizers.OperationCustomizer;
@@ -49,8 +50,15 @@ public class OpenApiConfig {
             **Errors** are returned as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details
             (`application/problem+json`).
 
-            **Identity**: authentication is not in place yet. Endpoints that act for an instructor read the
-            optional `X-Instructor-Id` header instead.""";
+            **Authentication**
+            1. Sign up (`register`) or sign in (`login`, `signInWithGoogle`). The body has a short-lived
+               `accessToken`; an HttpOnly `skilledit_rt` refresh cookie is set for `/api/v1/auth`.
+            2. Send `Authorization: Bearer <accessToken>` on every call that needs it (the lock icon).
+            3. When it expires (`401`), call `refreshSession` (with credentials, no body) for a new one. Also
+               refresh after the user's roles change, e.g. once an admin approves them as instructor.
+
+            Every user is a `LEARNER`. Authoring needs the `INSTRUCTOR` role, granted by an admin
+            (`instructorStatus` `PENDING` -> `APPROVED`); categories and approvals need `ADMIN`.""";
 
     @Bean
     OpenAPI skilleditOpenApi(ObjectProvider<BuildProperties> buildProperties,
@@ -59,7 +67,12 @@ public class OpenApiConfig {
         String version = buildProperties.stream().map(BuildProperties::getVersion).findFirst().orElse("dev");
 
         Components components = new Components()
-                .responses(errorResponses());
+                .responses(errorResponses())
+                .addSecuritySchemes(BEARER_AUTH, new SecurityScheme()
+                        .type(SecurityScheme.Type.HTTP)
+                        .scheme("bearer")
+                        .bearerFormat("JWT")
+                        .description("Access token from `register`, `login`, `signInWithGoogle` or `refreshSession`."));
         problemSchemas(springDocProperties.isOpenapi31()).forEach(components::addSchemas);
 
         return new OpenAPI()
@@ -69,11 +82,15 @@ public class OpenApiConfig {
                         .description(DESCRIPTION))
                 .servers(List.of(new Server().url(serverUrl).description("Local development")))
                 .tags(List.of(
-                        new Tag().name(TAG_CATEGORIES).description("Course categories, in an instructor-defined display order."),
+                        new Tag().name(TAG_AUTH).description("Sign-up, sign-in (password or Google), token refresh and sign-out."),
+                        new Tag().name(TAG_USERS).description("The signed-in user's own account."),
+                        new Tag().name(TAG_ADMIN).description("Administration: instructor approval and admin grants."),
+                        new Tag().name(TAG_CATEGORIES).description("Course categories, in an admin-defined display order."),
                         new Tag().name(TAG_COURSES).description("Courses: create, read, publish and unpublish, thumbnail upload, and the learner view (instructor preview and enrolled learners)."),
                         new Tag().name(TAG_SECTIONS).description("The sections that make up a course's curriculum."),
                         new Tag().name(TAG_VIDEO_LESSONS).description("Video lessons: direct-to-storage upload, then background transcoding."),
-                        new Tag().name(TAG_PLAYBACK).description("HLS playback of video lessons, with the same access rules as the course content.")))
+                        new Tag().name(TAG_PLAYBACK).description("HLS playback of video lessons, with the same access rules as the course content."),
+                        new Tag().name(TAG_ENROLLMENTS).description("Joining a course: learner requests, reviewed by an admin (or the course's instructor, when allowed).")))
                 .components(components);
     }
 
@@ -82,6 +99,18 @@ public class OpenApiConfig {
     OperationCustomizer internalServerErrorResponse() {
         return (operation, handlerMethod) -> {
             operation.getResponses().addApiResponse("500", new ApiResponse().$ref(REF_INTERNAL_SERVER_ERROR));
+            return operation;
+        };
+    }
+
+    /** Every operation that needs a bearer token can answer 401 when it is missing or expired. */
+    @Bean
+    OperationCustomizer unauthorizedResponse() {
+        return (operation, handlerMethod) -> {
+            if (operation.getSecurity() != null && !operation.getSecurity().isEmpty()
+                    && !operation.getResponses().containsKey("401")) {
+                operation.getResponses().addApiResponse("401", new ApiResponse().$ref(REF_UNAUTHORIZED));
+            }
             return operation;
         };
     }
@@ -111,8 +140,16 @@ public class OpenApiConfig {
                         "detail", "Validation failed for one or more fields",
                         "instance", "/api/v1/category", "timestamp", "2026-12-29T10:15:30Z",
                         "errors", List.of(Map.of("field", "categoryName", "message", "Category name is required")))));
+        responses.put(UNAUTHORIZED, problem(
+                "No valid access token: it is missing, malformed or expired. Call `refreshSession` and retry, "
+                        + "or sign in again. Sign-in endpoints also use this for wrong credentials.",
+                "Problem", Map.of(
+                        "type", "about:blank", "title", "Unauthorized", "status", 401,
+                        "detail", "The access token is invalid or has expired",
+                        "instance", "/api/v1/courses", "timestamp", "2026-12-29T10:15:30Z")));
         responses.put(FORBIDDEN, problem(
-                "The caller does not own this resource.",
+                "The caller is signed in but not allowed to do this: a role is missing (e.g. `INSTRUCTOR`), "
+                        + "or they do not own the resource.",
                 "Problem", Map.of(
                         "type", "about:blank", "title", "Forbidden", "status", 403,
                         "detail", "You are not allowed to modify course 3fa85f64-5717-4562-b3fc-2c963f66afa6",

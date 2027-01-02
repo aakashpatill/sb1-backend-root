@@ -22,6 +22,7 @@ import io.skilled.skilledit.repository.CourseRepository;
 import io.skilled.skilledit.service.serviceinterface.CourseService;
 import io.skilled.skilledit.service.serviceinterface.StorageService;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -98,9 +99,10 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional(readOnly = true)
-    public CourseResponseDto getCourseById(UUID courseId) {
+    public CourseResponseDto getCourseById(UUID courseId, @Nullable UUID viewerId) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new CourseNotFoundException(courseId));
+        courseAccessPolicy.requirePubliclyVisible(course, viewerId);
         return courseMapper.toDto(course);
     }
 
@@ -128,7 +130,20 @@ public class CourseServiceImpl implements CourseService {
     @Override
     @Transactional
     public CourseResponseDto unpublishCourse(UUID courseId, UUID instructorId) {
-        Course course = findOwnedCourse(courseId, instructorId);
+        return unpublish(findOwnedCourse(courseId, instructorId));
+    }
+
+    @Override
+    @Transactional
+    public CourseResponseDto adminUnpublishCourse(UUID courseId, UUID adminId) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new CourseNotFoundException(courseId));
+        log.warn("Admin {} is unpublishing course {}", adminId, courseId);
+        return unpublish(course);
+    }
+
+    private CourseResponseDto unpublish(Course course) {
+        UUID courseId = course.getCourseId();
         rejectIfArchived(course, "unpublished");
         if (course.getStatus() == CourseStatus.DRAFT) {
             return courseMapper.toDto(course);

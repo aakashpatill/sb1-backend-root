@@ -3,6 +3,8 @@ package io.skilled.skilledit.controller;
 import io.skilled.skilledit.access.CourseViewer;
 import io.skilled.skilledit.controller.api.CourseApi;
 import io.skilled.skilledit.dto.request.CreateCourseRequestDto;
+import io.skilled.skilledit.security.AuthenticatedUser;
+import io.skilled.skilledit.security.CurrentUser;
 import io.skilled.skilledit.dto.response.CourseContentDto;
 import io.skilled.skilledit.dto.response.CourseResponseDto;
 import io.skilled.skilledit.dto.response.UploadUrlResponse;
@@ -19,8 +21,6 @@ import java.util.UUID;
 @RequestMapping("/api/v1/courses")
 public class CourseController implements CourseApi {
 
-    private static final UUID DEFAULT_INSTRUCTOR_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-
     private final CourseService courseService;
     private final StorageService storageService;
     private final CourseContentService courseContentService;
@@ -36,9 +36,9 @@ public class CourseController implements CourseApi {
     @PostMapping
     public ResponseEntity<CourseResponseDto> createCourse(
             @RequestBody CreateCourseRequestDto requestDto,
-            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
+            @CurrentUser AuthenticatedUser user
             ) {
-        CourseResponseDto response = courseService.createCourse(requestDto, resolveInstructorId(instructorId));
+        CourseResponseDto response = courseService.createCourse(requestDto, user.userId());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -47,9 +47,9 @@ public class CourseController implements CourseApi {
     @PostMapping("/{courseId}/publish")
     public ResponseEntity<CourseResponseDto> publishCourse(
             @PathVariable UUID courseId,
-            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
+            @CurrentUser AuthenticatedUser user
     ) {
-        return ResponseEntity.ok(courseService.publishCourse(courseId, resolveInstructorId(instructorId)));
+        return ResponseEntity.ok(courseService.publishCourse(courseId, user.userId()));
     }
 
     /** PUBLISHED -> DRAFT. */
@@ -57,15 +57,18 @@ public class CourseController implements CourseApi {
     @PostMapping("/{courseId}/unpublish")
     public ResponseEntity<CourseResponseDto> unpublishCourse(
             @PathVariable UUID courseId,
-            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
+            @CurrentUser AuthenticatedUser user
     ) {
-        return ResponseEntity.ok(courseService.unpublishCourse(courseId, resolveInstructorId(instructorId)));
+        return ResponseEntity.ok(courseService.unpublishCourse(courseId, user.userId()));
     }
 
     @Override
     @GetMapping("/{courseId}")
-    public ResponseEntity<CourseResponseDto> getCourseById(@PathVariable UUID courseId){
-        CourseResponseDto response = courseService.getCourseById(courseId);
+    public ResponseEntity<CourseResponseDto> getCourseById(
+            @PathVariable UUID courseId,
+            @CurrentUser(required = false) AuthenticatedUser user
+    ){
+        CourseResponseDto response = courseService.getCourseById(courseId, user == null ? null : user.userId());
         return ResponseEntity.ok(response);
     }
 
@@ -74,9 +77,9 @@ public class CourseController implements CourseApi {
     @GetMapping("/{courseId}/preview")
     public ResponseEntity<CourseContentDto> previewCourse(
             @PathVariable UUID courseId,
-            @RequestHeader(name = "X-Instructor-Id", required = false) UUID instructorId
+            @CurrentUser AuthenticatedUser user
     ) {
-        CourseViewer viewer = CourseViewer.instructor(resolveInstructorId(instructorId));
+        CourseViewer viewer = CourseViewer.instructor(user.userId());
         return ResponseEntity.ok(courseContentService.getCourseContent(courseId, viewer));
     }
 
@@ -85,9 +88,10 @@ public class CourseController implements CourseApi {
     @GetMapping("/{courseId}/content")
     public ResponseEntity<CourseContentDto> getCourseContent(
             @PathVariable UUID courseId,
-            @RequestHeader(name = "X-Learner-Id") UUID learnerId
+            @CurrentUser AuthenticatedUser user
     ) {
-        return ResponseEntity.ok(courseContentService.getCourseContent(courseId, CourseViewer.learner(learnerId)));
+        // Always the learner view: access comes from enrollment, whatever roles the caller has
+        return ResponseEntity.ok(courseContentService.getCourseContent(courseId, CourseViewer.learner(user.userId())));
     }
 
     @Override
@@ -96,13 +100,7 @@ public class CourseController implements CourseApi {
             @RequestParam String fileName,
             @RequestParam String contentType
     ){
-        
         UploadUrlResponse response = storageService.generateThumbnailUploadUrl(fileName, contentType);
         return ResponseEntity.ok(response);
-    }
-
-    // Temporary mocking for the pre-Security phase: fall back to a fixed instructor when no header is sent.
-    private static UUID resolveInstructorId(UUID instructorId) {
-        return instructorId != null ? instructorId : DEFAULT_INSTRUCTOR_ID;
     }
 }

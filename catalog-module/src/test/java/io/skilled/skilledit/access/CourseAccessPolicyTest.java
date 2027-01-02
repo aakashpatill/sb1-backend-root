@@ -1,6 +1,7 @@
 package io.skilled.skilledit.access;
 
 import io.skilled.skilledit.domain.Course;
+import io.skilled.skilledit.domain.Lesson;
 import io.skilled.skilledit.exception.CourseAccessDeniedException;
 import io.skilled.skilledit.exception.CourseNotFoundException;
 import io.skilled.skilledit.internal.CourseStatus;
@@ -59,6 +60,85 @@ class CourseAccessPolicyTest {
         assertThatCode(() -> nobodyEnrolled.requireOwner(course(CourseStatus.DRAFT), INSTRUCTOR)).doesNotThrowAnyException();
         assertThatThrownBy(() -> nobodyEnrolled.requireOwner(course(CourseStatus.DRAFT), UUID.randomUUID()))
                 .isInstanceOf(CourseAccessDeniedException.class);
+    }
+
+    // requireCanStream
+
+    @ParameterizedTest
+    @EnumSource(CourseStatus.class)
+    void ownerCanStreamInAnyStatus(CourseStatus status) {
+        assertThatCode(() -> nobodyEnrolled.requireCanStream(course(status), lesson(false), INSTRUCTOR))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void draftIsNotFoundForNonOwnersEvenForPreviewOrEnrolled() {
+        assertThatThrownBy(() -> enrolledPolicy.requireCanStream(course(CourseStatus.DRAFT), lesson(true), LEARNER))
+                .isInstanceOf(CourseNotFoundException.class);
+        assertThatThrownBy(() -> enrolledPolicy.requireCanStream(course(CourseStatus.DRAFT), lesson(true), null))
+                .isInstanceOf(CourseNotFoundException.class);
+    }
+
+    @Test
+    void anyoneCanStreamPreviewLessonOfPublishedCourse() {
+        assertThatCode(() -> nobodyEnrolled.requireCanStream(course(CourseStatus.PUBLISHED), lesson(true), null))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> nobodyEnrolled.requireCanStream(course(CourseStatus.PUBLISHED), lesson(true), UUID.randomUUID()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void previewLessonOfArchivedCourseNeedsEnrollment() {
+        assertThatThrownBy(() -> nobodyEnrolled.requireCanStream(course(CourseStatus.ARCHIVED), lesson(true), null))
+                .isInstanceOf(CourseAccessDeniedException.class);
+        assertThatCode(() -> enrolledPolicy.requireCanStream(course(CourseStatus.ARCHIVED), lesson(true), LEARNER))
+                .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CourseStatus.class, names = {"PUBLISHED", "ARCHIVED"})
+    void enrolledUserCanStream(CourseStatus status) {
+        assertThatCode(() -> enrolledPolicy.requireCanStream(course(status), lesson(false), LEARNER))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void instructorEnrolledInAnotherInstructorsCourseCanStream() {
+        // LEARNER here stands for an approved instructor who owns other courses: the account role does not matter.
+        Course someoneElses = course(CourseStatus.PUBLISHED);
+        assertThatCode(() -> enrolledPolicy.requireCanStream(someoneElses, lesson(false), LEARNER))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void notEnrolledOrAnonymousIsForbidden() {
+        assertThatThrownBy(() -> nobodyEnrolled.requireCanStream(course(CourseStatus.PUBLISHED), lesson(false), LEARNER))
+                .isInstanceOf(CourseAccessDeniedException.class);
+        assertThatThrownBy(() -> enrolledPolicy.requireCanStream(course(CourseStatus.PUBLISHED), lesson(false), null))
+                .isInstanceOf(CourseAccessDeniedException.class);
+    }
+
+    // requirePubliclyVisible
+
+    @Test
+    void publishedCourseIsPubliclyVisible() {
+        assertThatCode(() -> nobodyEnrolled.requirePubliclyVisible(course(CourseStatus.PUBLISHED), null))
+                .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CourseStatus.class, names = {"DRAFT", "ARCHIVED"})
+    void unpublishedCourseIsHiddenExceptFromOwner(CourseStatus status) {
+        assertThatThrownBy(() -> nobodyEnrolled.requirePubliclyVisible(course(status), null))
+                .isInstanceOf(CourseNotFoundException.class);
+        assertThatThrownBy(() -> nobodyEnrolled.requirePubliclyVisible(course(status), UUID.randomUUID()))
+                .isInstanceOf(CourseNotFoundException.class);
+        assertThatCode(() -> nobodyEnrolled.requirePubliclyVisible(course(status), INSTRUCTOR))
+                .doesNotThrowAnyException();
+    }
+
+    private static Lesson lesson(boolean preview) {
+        return Lesson.builder().lessonId(UUID.randomUUID()).title("L").isPreview(preview).build();
     }
 
     private static Course course(CourseStatus status) {

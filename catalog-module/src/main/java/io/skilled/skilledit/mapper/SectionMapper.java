@@ -8,6 +8,7 @@ import io.skilled.skilledit.dto.response.SectionResponseDto;
 import io.skilled.skilledit.service.serviceinterface.HlsPlaybackService;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.Named;
 
 import java.util.List;
 
@@ -26,6 +27,27 @@ public interface SectionMapper {
     SectionResponseDto toDto(Section section);
 
     List<SectionResponseDto> toDtoList(List<Section> sections);
+
+    /** Public outline: same as {@link #toDto}, without playback URLs or transcode errors. */
+    @Named("publicSection")
+    @Mapping(source = "course.courseId", target = "courseId")
+    @Mapping(target = "lessons", qualifiedByName = "publicLessons")
+    SectionResponseDto toPublicDto(Section section);
+
+    @Named("publicSections")
+    default List<SectionResponseDto> toPublicDtoList(List<Section> sections) {
+        return sections.stream().map(this::toPublicDto).toList();
+    }
+
+    @Named("publicLessons")
+    default List<LessonSummaryDto> toPublicLessonDtoList(List<Lesson> lessons) {
+        return lessons == null ? null : lessons.stream().map(this::toPublicLessonDto).toList();
+    }
+
+    @Named("publicLesson")
+    @Mapping(target = "hlsPlaybackUrl", ignore = true)
+    @Mapping(target = "transcodeErrorMessage", ignore = true)
+    LessonSummaryDto toPublicLessonDto(Lesson lesson);
 
     @Mapping(target = "hlsPlaybackUrl", expression = "java(hlsPlaybackUrl(lesson))")
     LessonSummaryDto toLessonDto(Lesson lesson);

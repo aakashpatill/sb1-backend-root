@@ -1,6 +1,7 @@
 package io.skilled.skilledit.service.serviceimplementation;
 
 import com.google.cloud.storage.Blob;
+import io.skilled.skilledit.access.CourseAccessPolicy;
 import io.skilled.skilledit.domain.Lesson;
 import io.skilled.skilledit.domain.Section;
 import io.skilled.skilledit.dto.request.CreateVideoLessonRequestDto;
@@ -36,11 +37,12 @@ public class LessonVideoServiceImpl implements LessonVideoService {
     private final SectionRepository sectionRepository;
     private final VideoStorageService videoStorageService;
     private final ApplicationEventPublisher eventPublisher;
+    private final CourseAccessPolicy courseAccessPolicy;
 
     @Override
     @Transactional(readOnly = true)
-    public VideoUploadUrlResponse requestUploadUrl(UUID sectionId, VideoUploadUrlRequestDto dto) {
-        Section section = findSection(sectionId);
+    public VideoUploadUrlResponse requestUploadUrl(UUID sectionId, VideoUploadUrlRequestDto dto, UUID instructorId) {
+        Section section = findOwnedSection(sectionId, instructorId);
         return videoStorageService.generateVideoUploadUrl(
                 section.getCourse().getCourseId(), sectionId,
                 dto.fileName(), dto.contentType(), dto.sizeBytes());
@@ -48,8 +50,8 @@ public class LessonVideoServiceImpl implements LessonVideoService {
 
     @Override
     @Transactional
-    public VideoLessonResponse createVideoLesson(UUID sectionId, CreateVideoLessonRequestDto dto) {
-        Section section = findSection(sectionId);
+    public VideoLessonResponse createVideoLesson(UUID sectionId, CreateVideoLessonRequestDto dto, UUID instructorId) {
+        Section section = findOwnedSection(sectionId, instructorId);
         String objectPath = dto.objectPath().trim();
 
         // Only accept objects under the prefix we sign URLs for in this section.
@@ -107,9 +109,11 @@ public class LessonVideoServiceImpl implements LessonVideoService {
                 saved.getVideoStatus(), objectPath, sizeBytes, contentType);
     }
 
-    private Section findSection(UUID sectionId) {
-        return sectionRepository.findById(sectionId)
+    private Section findOwnedSection(UUID sectionId, UUID instructorId) {
+        Section section = sectionRepository.findById(sectionId)
                 .orElseThrow(() -> new SectionNotFoundException(sectionId));
+        courseAccessPolicy.requireOwner(section.getCourse(), instructorId);
+        return section;
     }
 
     private void rejectUpload(String objectPath) {

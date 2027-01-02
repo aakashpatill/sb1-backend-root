@@ -1,8 +1,8 @@
 package io.skilled.skilledit;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -44,9 +44,9 @@ class OpenApiSpecExportTest {
         String json = mockMvc.perform(get("/api-docs"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        JsonNode spec = new ObjectMapper().readTree(json);
+        JsonNode spec = JsonMapper.shared().readTree(json);
 
-        assertThat(spec.path("openapi").asText()).startsWith("3.1");
+        assertThat(spec.path("openapi").asString()).startsWith("3.1");
         List<String> problems = new ArrayList<>();
         Set<String> operationIds = new HashSet<>();
         spec.path("paths").properties().forEach(path -> path.getValue().properties().forEach(op -> {
@@ -55,14 +55,14 @@ class OpenApiSpecExportTest {
             }
             String where = op.getKey().toUpperCase() + " " + path.getKey();
             JsonNode operation = op.getValue();
-            String operationId = operation.path("operationId").asText("");
+            String operationId = operation.path("operationId").asString("");
             if (operationId.isEmpty() || !operationIds.add(operationId)) {
                 problems.add(where + ": missing or duplicate operationId");
             }
-            if (operation.path("summary").asText("").isBlank()) {
+            if (operation.path("summary").asString("").isBlank()) {
                 problems.add(where + ": missing summary");
             }
-            if (operation.path("description").asText("").isBlank()) {
+            if (operation.path("description").asString("").isBlank()) {
                 problems.add(where + ": missing description");
             }
             if (operation.path("tags").isEmpty()) {

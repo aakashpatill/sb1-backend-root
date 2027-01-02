@@ -17,4 +17,18 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
+    <dependencies>
+        <dependency>
+            <groupId>io.skilled</groupId>
+            <artifactId>core-shared</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Implements catalog's EnrollmentChecker and reads courses for the review rules -->
+        <dependency>
+            <groupId>io.skilled</groupId>
+            <artifactId>catalog-module</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+    </dependencies>
+
 </project>

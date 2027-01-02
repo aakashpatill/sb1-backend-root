@@ -34,7 +34,7 @@ public class CatalogExceptionHandler {
     public ProblemDetail handleDuplicateCategoryName(ResourceConflictException ex, HttpServletRequest request){
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setInstance(URI.create((request.getRequestURI())));
-        problem.setTitle("Resource Conflict edited");
+        problem.setTitle("Resource Conflict");
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }

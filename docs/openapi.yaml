@@ -13,15 +13,28 @@ info:
     **Errors** are returned as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details
     (`application/problem+json`).
 
-    **Identity**: authentication is not in place yet. Endpoints that act for an instructor read the
-    optional `X-Instructor-Id` header instead.
+    **Authentication**
+    1. Sign up (`register`) or sign in (`login`, `signInWithGoogle`). The body has a short-lived
+       `accessToken`; an HttpOnly `skilledit_rt` refresh cookie is set for `/api/v1/auth`.
+    2. Send `Authorization: Bearer <accessToken>` on every call that needs it (the lock icon).
+    3. When it expires (`401`), call `refreshSession` (with credentials, no body) for a new one. Also
+       refresh after the user's roles change, e.g. once an admin approves them as instructor.
+
+    Every user is a `LEARNER`. Authoring needs the `INSTRUCTOR` role, granted by an admin
+    (`instructorStatus` `PENDING` -> `APPROVED`); categories and approvals need `ADMIN`.
   title: Skilledit API
   version: 0.0.1-SNAPSHOT
 servers:
 - description: Local development
   url: http://localhost:8081
 tags:
-- description: "Course categories, in an instructor-defined display order."
+- description: "Sign-up, sign-in (password or Google), token refresh and sign-out."
+  name: Auth
+- description: The signed-in user's own account.
+  name: Users
+- description: "Administration: instructor approval and admin grants."
+  name: Admin
+- description: "Course categories, in an admin-defined display order."
   name: Categories
 - description: "Courses: create, read, publish and unpublish, thumbnail upload, and\
     \ the learner view (instructor preview and enrolled learners)."
@@ -33,7 +46,655 @@ tags:
 - description: "HLS playback of video lessons, with the same access rules as the course\
     \ content."
   name: Playback
+- description: "Joining a course: learner requests, reviewed by an admin (or the course's\
+    \ instructor, when allowed)."
+  name: Enrollments
 paths:
+  /api/v1/admin/courses:
+    get:
+      description: "Admins only. Courses in any status, newest first. `q` matches\
+        \ the title (case ignored). `size` is capped at 100."
+      operationId: searchCourses
+      parameters:
+      - description: Text in the title.
+        example: spring
+        in: query
+        name: q
+        required: false
+        schema:
+          type: string
+      - description: Only courses in this status.
+        example: PUBLISHED
+        in: query
+        name: status
+        required: false
+        schema:
+          $ref: "#/components/schemas/CourseStatus"
+      - description: Only courses of this instructor.
+        in: query
+        name: instructorId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - description: Zero-based page.
+        example: 0
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - description: Page size (1-100).
+        example: 20
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCoursePage"
+          description: One page of courses.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: List all courses
+      tags:
+      - Admin
+  /api/v1/admin/courses/{courseId}/unpublish:
+    post:
+      description: Admins only. `PUBLISHED` -> `DRAFT` whoever owns the course; already
+        `DRAFT` is a no-op. Learners lose access until the instructor publishes it
+        again.
+      operationId: adminUnpublishCourse
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+          description: The updated course.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Take a course down
+      tags:
+      - Admin
+  /api/v1/admin/instructors:
+    get:
+      description: "Admins only. Lists users with the given `instructorStatus` (default\
+        \ `PENDING`), oldest account first."
+      operationId: listInstructorApplicants
+      parameters:
+      - description: Instructor status to list.
+        example: PENDING
+        in: query
+        name: status
+        required: false
+        schema:
+          $ref: "#/components/schemas/InstructorStatus"
+          default: PENDING
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InstructorApplicant"
+          description: Matching users.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: List users by instructor status
+      tags:
+      - Admin
+  /api/v1/admin/instructors/{userId}/approve:
+    post:
+      description: Admins only. Grants the `INSTRUCTOR` role; the user sees it after
+        their next `refreshSession`.
+      operationId: approveInstructor
+      parameters:
+      - description: User ID.
+        example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+        in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: The updated user.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Approve an instructor
+      tags:
+      - Admin
+  /api/v1/admin/instructors/{userId}/reject:
+    post:
+      description: "Admins only. Turns down a `PENDING` request, or takes the `INSTRUCTOR`\
+        \ role from an approved instructor. Admins cannot be rejected. The user may\
+        \ ask again later."
+      operationId: rejectInstructor
+      parameters:
+      - description: User ID.
+        example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+        in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InstructorReviewRequest"
+        description: Optional reason.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: The updated user.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Reject an instructor
+      tags:
+      - Admin
+  /api/v1/admin/users:
+    get:
+      description: Admins only. Newest accounts first. `q` matches email or name (case
+        ignored); the other filters are exact. `size` is capped at 100.
+      operationId: searchUsers
+      parameters:
+      - description: Text in the email or name.
+        example: ada
+        in: query
+        name: q
+        required: false
+        schema:
+          type: string
+      - description: Only users holding this role.
+        example: INSTRUCTOR
+        in: query
+        name: role
+        required: false
+        schema:
+          type: string
+          enum:
+          - LEARNER
+          - INSTRUCTOR
+          - ADMIN
+      - description: Only users with this account status.
+        example: ACTIVE
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+      - description: Only users with this instructor status.
+        example: PENDING
+        in: query
+        name: instructorStatus
+        required: false
+        schema:
+          $ref: "#/components/schemas/InstructorStatus"
+      - description: Zero-based page.
+        example: 0
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - description: Page size (1-100).
+        example: 20
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserPage"
+          description: One page of users.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Search users
+      tags:
+      - Admin
+  /api/v1/admin/users/lookup:
+    get:
+      description: Admins only. At most 100 IDs; unknown IDs are left out. Used to
+        show names next to IDs (for example in the enrollment queue).
+      operationId: lookupUsers
+      parameters:
+      - description: "User IDs, comma-separated."
+        in: query
+        name: ids
+        required: true
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminUser"
+          description: The users found.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Get users by ID
+      tags:
+      - Admin
+  /api/v1/admin/users/{userId}/make-admin:
+    post:
+      description: "Admins only. Grants `LEARNER`, `INSTRUCTOR` and `ADMIN` and approves\
+        \ them as instructor."
+      operationId: makeAdmin
+      parameters:
+      - description: User ID.
+        example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+        in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: The updated user.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Make a user an admin
+      tags:
+      - Admin
+  /api/v1/admin/users/{userId}/reactivate:
+    post:
+      description: Admins only. A suspended user may sign in again.
+      operationId: reactivateUser
+      parameters:
+      - description: User ID.
+        example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+        in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+          description: The updated user.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Reactivate a user
+      tags:
+      - Admin
+  /api/v1/admin/users/{userId}/suspend:
+    post:
+      description: "Admins only. The user can no longer sign in or refresh, and every\
+        \ session is ended. An access token already issued keeps working until it\
+        \ expires (15 minutes by default). Admins, and you yourself, cannot be suspended."
+      operationId: suspendUser
+      parameters:
+      - description: User ID.
+        example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+        in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+          description: The updated user.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Suspend a user
+      tags:
+      - Admin
+  /api/v1/auth/google:
+    post:
+      description: |-
+        Verifies a Google ID token and signs in, creating the account on first use. An existing
+        account with the same email is linked; if its email was never verified, its password is
+        removed (whoever set it may not own the email). `registerAsInstructor` asks for instructor
+        access if the user has not asked before.
+      operationId: signInWithGoogle
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoogleSignInRequest"
+        description: The Google ID token.
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: "Sets the HttpOnly `skilledit_rt` refresh-token cookie\
+                \ (path `/api/v1/auth`, `SameSite=Lax`). Browsers store it automatically;\
+                \ send requests with credentials included."
+              schema:
+                type: string
+              style: simple
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Sign in with Google
+      tags:
+      - Auth
+  /api/v1/auth/login:
+    post:
+      description: Returns an access token and sets a new refresh-token cookie. A
+        wrong email and a wrong password get the same `401`.
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        description: Credentials.
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: "Sets the HttpOnly `skilledit_rt` refresh-token cookie\
+                \ (path `/api/v1/auth`, `SameSite=Lax`). Browsers store it automatically;\
+                \ send requests with credentials included."
+              schema:
+                type: string
+              style: simple
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Sign in with email and password
+      tags:
+      - Auth
+  /api/v1/auth/logout:
+    post:
+      description: "Ends the session of the `skilledit_rt` cookie and clears the cookie.\
+        \ Access tokens already issued stay valid until they expire, so also drop\
+        \ the access token client-side."
+      operationId: logout
+      responses:
+        "204":
+          description: Signed out.
+          headers:
+            Set-Cookie:
+              description: Clears the refresh-token cookie.
+              schema:
+                type: string
+              style: simple
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Sign out
+      tags:
+      - Auth
+  /api/v1/auth/me:
+    get:
+      description: "Returns the caller's account, read from the database (roles and\
+        \ `instructorStatus` are current, even if the access token is older)."
+      operationId: getCurrentUser
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: The signed-in user.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Get the signed-in user
+      tags:
+      - Auth
+  /api/v1/auth/refresh:
+    post:
+      description: |-
+        Uses the `skilledit_rt` cookie (sent by the browser; no body) to issue a new access token with
+        the user's current roles, and replaces the cookie. Call it when an access token expires or
+        after the user's roles change (e.g. instructor approval). Each refresh token works once:
+        reusing one ends the whole session. Send one refresh at a time.
+      operationId: refreshSession
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+          description: New access token.
+          headers:
+            Set-Cookie:
+              description: "Sets the HttpOnly `skilledit_rt` refresh-token cookie\
+                \ (path `/api/v1/auth`, `SameSite=Lax`). Browsers store it automatically;\
+                \ send requests with credentials included."
+              schema:
+                type: string
+              style: simple
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Get a new access token
+      tags:
+      - Auth
+  /api/v1/auth/register:
+    post:
+      description: |-
+        Creates an account and signs it in. Every account starts as a `LEARNER`. With
+        `registerAsInstructor`, `instructorStatus` is `PENDING` until an admin approves; until then
+        authoring endpoints answer `403`. The email is not verified yet.
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+        description: The account to create.
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+          description: Account created and signed in.
+          headers:
+            Set-Cookie:
+              description: "Sets the HttpOnly `skilledit_rt` refresh-token cookie\
+                \ (path `/api/v1/auth`, `SameSite=Lax`). Browsers store it automatically;\
+                \ send requests with credentials included."
+              schema:
+                type: string
+              style: simple
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      summary: Sign up with email and password
+      tags:
+      - Auth
   /api/v1/category:
     get:
       description: "Returns every category, active and inactive."
@@ -51,8 +712,8 @@ paths:
       tags:
       - Categories
     post:
-      description: "Creates a category at the end of the display order. Names are\
-        \ unique, ignoring case."
+      description: "Admins only. Creates a category at the end of the display order.\
+        \ Names are unique, ignoring case."
       operationId: createCategory
       requestBody:
         content:
@@ -70,17 +731,23 @@ paths:
           description: Category created.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Create a category
       tags:
       - Categories
   /api/v1/category/{id}:
     delete:
-      description: Deletes the category and moves the categories after it up one place
-        in the display order.
+      description: Admins only. Deletes the category and moves the categories after
+        it up one place in the display order.
       operationId: deleteCategory
       parameters:
       - description: Category ID.
@@ -96,10 +763,16 @@ paths:
           description: Category deleted.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Delete a category
       tags:
       - Categories
@@ -132,8 +805,8 @@ paths:
       tags:
       - Categories
     patch:
-      description: "Partial update: only fields present and non-null in the body change.\
-        \ Returns `409` if the update would change nothing."
+      description: "Admins only. Partial update: only fields present and non-null\
+        \ in the body change. Returns `409` if the update would change nothing."
       operationId: updateCategory
       parameters:
       - description: Category ID.
@@ -160,34 +833,29 @@ paths:
           description: The updated category.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Update a category
       tags:
       - Categories
   /api/v1/courses:
     post:
       description: |-
-        Creates a course in `DRAFT` status, owned by the calling instructor.
+        Creates a course in `DRAFT` status, owned by the caller. Needs the `INSTRUCTOR` role.
 
         To attach a thumbnail, first upload it with `createThumbnailUploadUrl`, then send its
         `objectPath` as `thumbnailUrl`. Titles are unique, ignoring case.
       operationId: createCourse
-      parameters:
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       requestBody:
         content:
           application/json:
@@ -204,12 +872,18 @@ paths:
           description: Course created.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Create a course
       tags:
       - Courses
@@ -218,7 +892,8 @@ paths:
       description: |-
         Returns a signed URL (valid for 15 minutes) to upload a course thumbnail straight to storage.
         `PUT` the image to `signedUrl` with `Content-Type: {requiredContentType}`, then send
-        `objectPath` as `thumbnailUrl` in `createCourse`. Allowed types: JPEG, PNG, WEBP.
+        `objectPath` as `thumbnailUrl` in `createCourse`. Allowed types: JPEG, PNG, WEBP. Needs the
+        `INSTRUCTOR` role.
       operationId: createThumbnailUploadUrl
       parameters:
       - description: "Original file name; only a `.jpg`, `.jpeg`, `.png` or `.webp`\
@@ -250,15 +925,23 @@ paths:
           description: Signed upload URL.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Get a thumbnail upload URL
       tags:
       - Courses
   /api/v1/courses/{courseId}:
     get:
-      description: "Returns one course by its ID, in any status. `thumbnailUrl` is\
-        \ a fresh signed URL valid for 60 minutes."
+      description: "Returns one course by its ID. Only `PUBLISHED` courses are returned,\
+        \ except to their owning instructor (send the bearer token), who sees every\
+        \ status; any other course is `404`. `thumbnailUrl` is a fresh signed URL\
+        \ valid for 60 minutes."
       operationId: getCourse
       parameters:
       - description: Course ID.
@@ -278,6 +961,8 @@ paths:
           description: The course.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -292,23 +977,15 @@ paths:
         The course must be `PUBLISHED` (or `ARCHIVED`); a `DRAFT` course is reported as `404`.
         A learner who is not enrolled gets `403`. Correct quiz answers are never included.
 
-        To play a video, open `hlsPlaybackUrl` and send the same `X-Learner-Id` header on
-        playlist requests.
+        Enrollment is decided per course, not by the caller's role: an instructor enrolled in
+        another instructor's course uses this endpoint too. To play a video, open `hlsPlaybackUrl`
+        with the same bearer token on playlist requests.
       operationId: getCourseContent
       parameters:
       - description: Course ID.
         example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
         in: path
         name: courseId
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - description: ID of the learner making the call. Temporary stand-in until authentication
-          is added.
-        example: 00000000-0000-0000-0000-000000000002
-        in: header
-        name: X-Learner-Id
         required: true
         schema:
           type: string
@@ -322,26 +999,27 @@ paths:
           description: The course content.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Get a course's content as an enrolled learner
       tags:
       - Courses
-  /api/v1/courses/{courseId}/preview:
-    get:
+  /api/v1/courses/{courseId}/enrollments:
+    post:
       description: |-
-        Returns the course with its full curriculum and lesson content, exactly as an enrolled
-        learner gets it from `getCourseContent`, but in any status (including `DRAFT`) and with
-        `preview: true`. Only the owning instructor may call it.
-
-        Video lessons that have not finished processing are listed with `available: false`.
-        To play a video, open `hlsPlaybackUrl` and send the same `X-Instructor-Id` header on
-        playlist requests.
-      operationId: previewCourse
+        Creates a `PENDING` enrollment for the caller in a `PUBLISHED` course. An admin reviews it
+        (or, when `skilledit.enrollment.allow-instructor-approval` is on, the course's instructor).
+        Any signed-in user may enroll, instructors included, except in their own course.
+        After a rejection or revocation the same request starts a new review.
+      operationId: requestEnrollment
       parameters:
       - description: Course ID.
         example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
@@ -351,13 +1029,44 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrollment"
+          description: Enrollment requested.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Ask to join a course
+      tags:
+      - Enrollments
+  /api/v1/courses/{courseId}/preview:
+    get:
+      description: |-
+        Returns the course with its full curriculum and lesson content, exactly as an enrolled
+        learner gets it from `getCourseContent`, but in any status (including `DRAFT`) and with
+        `preview: true`. Only the owning instructor may call it.
+
+        Video lessons that have not finished processing are listed with `available: false`.
+        To play a video, open `hlsPlaybackUrl` with the same bearer token on playlist requests.
+      operationId: previewCourse
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
         schema:
           type: string
           format: uuid
@@ -370,12 +1079,16 @@ paths:
           description: The course as a learner sees it.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Preview a course as a learner
       tags:
       - Courses
@@ -397,16 +1110,6 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       responses:
         "200":
           content:
@@ -416,6 +1119,8 @@ paths:
           description: The published course.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -424,14 +1129,18 @@ paths:
           $ref: "#/components/responses/PublishValidationFailed"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Publish a course
       tags:
       - Courses
   /api/v1/courses/{courseId}/sections:
     get:
       description: "Returns the course's sections in display order, each with its\
-        \ lessons. Poll this to follow a video lesson's `videoStatus` while it is\
-        \ transcoded."
+        \ lessons. The owning instructor (with the bearer token) sees every course\
+        \ status, with `hlsPlaybackUrl` and `transcodeErrorMessage`; poll this to\
+        \ follow a video lesson's `videoStatus` while it is transcoded. Everyone else\
+        \ sees only `PUBLISHED` courses (otherwise `404`), without those two fields."
       operationId: listSections
       parameters:
       - description: Course ID.
@@ -453,6 +1162,8 @@ paths:
           description: "The sections, in display order."
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -461,8 +1172,8 @@ paths:
       tags:
       - Sections
     post:
-      description: "Adds a section at the end of the course. Titles are unique within\
-        \ a course, ignoring case."
+      description: "Adds a section at the end of the course. Only the owning instructor.\
+        \ Titles are unique within a course, ignoring case."
       operationId: createSection
       parameters:
       - description: Course ID.
@@ -489,18 +1200,24 @@ paths:
           description: Section created.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Add a section to a course
       tags:
       - Sections
   /api/v1/courses/{courseId}/sections/{sectionId}:
     delete:
-      description: Deletes the section and its lessons.
+      description: Deletes the section and its lessons. Only the owning instructor.
       operationId: deleteSection
       parameters:
       - description: Course ID.
@@ -524,10 +1241,16 @@ paths:
           description: Section deleted.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Delete a section
       tags:
       - Sections
@@ -545,16 +1268,6 @@ paths:
         schema:
           type: string
           format: uuid
-      - description: "ID of the instructor making the call. Temporary stand-in until\
-          \ authentication is added: when it is omitted, the default instructor `00000000-0000-0000-0000-000000000001`\
-          \ is used."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       responses:
         "200":
           content:
@@ -564,6 +1277,8 @@ paths:
           description: "The course, now a draft."
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -572,22 +1287,227 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Unpublish a course
       tags:
       - Courses
+  /api/v1/enrollments:
+    get:
+      description: |-
+        The review queue, oldest request first. Admins see every course. Instructors see their own
+        courses only when `skilledit.enrollment.allow-instructor-approval` is on; otherwise `403`.
+      operationId: listEnrollments
+      parameters:
+      - description: Only enrollments in this status.
+        example: PENDING
+        in: query
+        name: status
+        required: false
+        schema:
+          $ref: "#/components/schemas/EnrollmentStatus"
+      - description: Only enrollments in this course.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: query
+        name: courseId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - description: Only enrollments of this learner.
+        example: 9b2f4d1a-6c3e-4f7a-8d5b-2e1c0a9f8b7d
+        in: query
+        name: learnerId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Enrollment"
+          description: Matching enrollments.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: List enrollments to review
+      tags:
+      - Enrollments
+  /api/v1/enrollments/me:
+    get:
+      description: "The caller's enrollments in every status, newest request first."
+      operationId: listMyEnrollments
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Enrollment"
+          description: The caller's enrollments.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: List my enrollments
+      tags:
+      - Enrollments
+  /api/v1/enrollments/{enrollmentId}/approve:
+    post:
+      description: |-
+        Moves a `PENDING` enrollment to `APPROVED`: the learner can now open the course content
+        and play its videos. An enrollment the caller may not review is reported as `404`.
+      operationId: approveEnrollment
+      parameters:
+      - description: Enrollment ID.
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        in: path
+        name: enrollmentId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrollment"
+          description: The approved enrollment.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Approve an enrollment
+      tags:
+      - Enrollments
+  /api/v1/enrollments/{enrollmentId}/reject:
+    post:
+      description: |-
+        Moves a `PENDING` enrollment to `REJECTED`, with an optional reason for the learner, who
+        may ask again later. An enrollment the caller may not review is reported as `404`.
+      operationId: rejectEnrollment
+      parameters:
+      - description: Enrollment ID.
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        in: path
+        name: enrollmentId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentReviewRequest"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrollment"
+          description: The rejected enrollment.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Reject an enrollment
+      tags:
+      - Enrollments
+  /api/v1/enrollments/{enrollmentId}/revoke:
+    post:
+      description: |-
+        Admins only. Moves an `APPROVED` enrollment to `REVOKED`: the learner can no longer open the
+        course content or play its videos. The learner may ask again.
+      operationId: revokeEnrollment
+      parameters:
+      - description: Enrollment ID.
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        in: path
+        name: enrollmentId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentReviewRequest"
+        description: Optional reason.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrollment"
+          description: The revoked enrollment.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Revoke an enrollment
+      tags:
+      - Enrollments
   /api/v1/lessons/{lessonId}/hls/{path}:
     get:
       description: |-
         Serves the HLS playlists of a `READY` video lesson. Open `hlsPlaybackUrl` (from
         `previewCourse`, `getCourseContent` or the sections list) in an HLS player.
 
-        Every playlist request must send exactly one of `X-Instructor-Id` (the owning instructor, any
-        course status) or `X-Learner-Id` (an enrolled learner, published courses only): the same
-        rules as `previewCourse` / `getCourseContent`. In Shaka Player, add the header with a
-        request filter for `MANIFEST` requests only.
+        Who may play: the owning instructor (any course status); anyone, even without a token, for a
+        preview lesson of a `PUBLISHED` course; an enrolled user for a `PUBLISHED` or `ARCHIVED`
+        course. The decision is made from the course, not from the caller's role, so an instructor
+        enrolled in another instructor's course can play it too. In Shaka Player, add
+        `Authorization: Bearer <accessToken>` with a request filter for `MANIFEST` requests only.
 
         Links to other playlists stay relative to this endpoint; segment links are signed GCS
-        URLs that expire after `gcp.storage.read-url-duration-minutes` and need no header.
+        URLs that expire after `gcp.storage.read-url-duration-minutes` and need no token.
         Not cacheable.
       operationId: getHlsPlaylist
       parameters:
@@ -606,22 +1526,6 @@ paths:
         required: true
         schema:
           type: string
-      - description: "ID of the owning instructor, when previewing. Send this or `X-Learner-Id`."
-        example: 00000000-0000-0000-0000-000000000001
-        in: header
-        name: X-Instructor-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
-      - description: ID of an enrolled learner. Send this or `X-Instructor-Id`.
-        example: 00000000-0000-0000-0000-000000000002
-        in: header
-        name: X-Learner-Id
-        required: false
-        schema:
-          type: string
-          format: uuid
       responses:
         "200":
           content:
@@ -631,6 +1535,8 @@ paths:
           description: The playlist.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -648,7 +1554,7 @@ paths:
         transcoding. Follow its progress with `listSections`.
 
         If the stored file is too large or not a supported video, it is deleted and the request fails
-        with `413` or `415`.
+        with `413` or `415`. Only the course's instructor.
       operationId: createVideoLesson
       parameters:
       - description: Section ID.
@@ -675,6 +1581,10 @@ paths:
           description: Lesson created; transcoding has started.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -685,6 +1595,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Create a video lesson
       tags:
       - Video Lessons
@@ -693,7 +1605,7 @@ paths:
       description: |-
         Step 1 of adding a video lesson. Returns a signed URL (valid for 15 minutes) that starts a
         resumable upload straight to storage; no lesson is created yet. See `VideoUploadUrl` for
-        how to upload. Allowed types: MP4, WEBM, MOV, up to 1 GiB.
+        how to upload. Allowed types: MP4, WEBM, MOV, up to 1 GiB. Only the course's instructor.
       operationId: createVideoUploadUrl
       parameters:
       - description: Section ID.
@@ -720,6 +1632,10 @@ paths:
           description: Signed URL that starts the upload.
         "400":
           $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "413":
@@ -728,9 +1644,36 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
       summary: Start a video upload
       tags:
       - Video Lessons
+  /api/v1/users/me/request-instructor:
+    post:
+      description: "Moves the caller's `instructorStatus` from `NONE` or `REJECTED`\
+        \ to `PENDING`, for an admin to review."
+      operationId: requestInstructorAccess
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: The updated user.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Ask to become an instructor
+      tags:
+      - Users
 components:
   responses:
     BadRequest:
@@ -780,7 +1723,8 @@ components:
                 type: about:blank
           schema:
             $ref: "#/components/schemas/Problem"
-      description: The caller does not own this resource.
+      description: "The caller is signed in but not allowed to do this: a role is\
+        \ missing (e.g. `INSTRUCTOR`), or they do not own the resource."
     InternalServerError:
       description: Unexpected server error.
     NotFound:
@@ -835,6 +1779,23 @@ components:
             $ref: "#/components/schemas/PublishProblem"
       description: "The course cannot be published: it is `ARCHIVED`, or its content\
         \ breaks the publish rules (then `violations` lists every reason)."
+    Unauthorized:
+      content:
+        application/problem+json:
+          examples:
+            example:
+              value:
+                detail: The access token is invalid or has expired
+                instance: /api/v1/courses
+                status: 401
+                timestamp: 2026-12-29T10:15:30Z
+                title: Unauthorized
+                type: about:blank
+          schema:
+            $ref: "#/components/schemas/Problem"
+      description: "No valid access token: it is missing, malformed or expired. Call\
+        \ `refreshSession` and retry, or sign in again. Sign-in endpoints also use\
+        \ this for wrong credentials."
     UnsupportedMediaType:
       content:
         application/problem+json:
@@ -871,6 +1832,187 @@ components:
       description: "The request is invalid. When body fields fail validation, `errors`\
         \ lists each one."
   schemas:
+    AdminCourse:
+      type: object
+      description: A course as admins see it in the course list.
+      properties:
+        categoryName:
+          type: string
+          example: Web Development
+        courseId:
+          type: string
+          format: uuid
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        createdAt:
+          type: string
+          format: date-time
+          example: 2026-12-29T10:15:30Z
+        instructorId:
+          type: string
+          format: uuid
+          description: Owning instructor.
+          example: 00000000-0000-0000-0000-000000000001
+        publishedAt:
+          type: string
+          format: date-time
+          example: 2026-12-30T08:00:00Z
+        slug:
+          type: string
+          example: spring-boot-from-zero-to-production
+        status:
+          $ref: "#/components/schemas/CourseStatus"
+        title:
+          type: string
+          example: Spring Boot from Zero to Production
+        totalSections:
+          type: integer
+          format: int32
+          example: 4
+      required:
+      - courseId
+      - instructorId
+      - slug
+      - status
+      - title
+    AdminCoursePage:
+      type: object
+      description: One page of courses.
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCourse"
+        page:
+          type: integer
+          format: int32
+          description: Zero-based page number.
+          example: 0
+        size:
+          type: integer
+          format: int32
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          example: 42
+        totalPages:
+          type: integer
+          format: int32
+          example: 3
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+    AdminUser:
+      type: object
+      description: A user as admins see them.
+      properties:
+        avatarUrl:
+          type: string
+          example: https://lh3.googleusercontent.com/a/photo
+        createdAt:
+          type: string
+          format: date-time
+          description: When the account was created (UTC).
+          example: 2026-12-29T10:15:30Z
+        email:
+          type: string
+          example: ada@example.com
+        emailVerified:
+          type: boolean
+          example: true
+        fullName:
+          type: string
+          example: Ada Lovelace
+        instructorStatus:
+          $ref: "#/components/schemas/InstructorStatus"
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+            - LEARNER
+            - INSTRUCTOR
+            - ADMIN
+        status:
+          type: string
+          description: '`ACTIVE` or `SUSPENDED`.'
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          example: ACTIVE
+        userId:
+          type: string
+          format: uuid
+          example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+      required:
+      - createdAt
+      - email
+      - emailVerified
+      - fullName
+      - instructorStatus
+      - roles
+      - status
+      - userId
+    AdminUserPage:
+      type: object
+      description: One page of users.
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUser"
+        page:
+          type: integer
+          format: int32
+          description: Zero-based page number.
+          example: 0
+        size:
+          type: integer
+          format: int32
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          example: 42
+        totalPages:
+          type: integer
+          format: int32
+          example: 3
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+    AuthResponse:
+      type: object
+      description: |-
+        A signed-in session. Send `accessToken` as `Authorization: Bearer <accessToken>`. The refresh token is
+        never in the body: it is set as the HttpOnly `skilledit_rt` cookie, used by `refreshSession`.
+      properties:
+        accessToken:
+          type: string
+          description: RS256 JWT access token.
+          example: eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiJ9...
+        expiresInSeconds:
+          type: integer
+          format: int64
+          description: Seconds until `accessToken` expires.
+          example: 900
+        tokenType:
+          type: string
+          description: Always `Bearer`.
+          example: Bearer
+        user:
+          $ref: "#/components/schemas/User"
+      required:
+      - accessToken
+      - expiresInSeconds
+      - tokenType
+      - user
     Category:
       type: object
       description: A course category.
@@ -1175,6 +2317,74 @@ components:
       required:
       - objectPath
       - title
+    Enrollment:
+      type: object
+      description: A learner's access to one course.
+      properties:
+        courseId:
+          type: string
+          format: uuid
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        courseTitle:
+          type: string
+          description: The course's title.
+          example: Intro to Spring Boot
+        enrollmentId:
+          type: string
+          format: uuid
+          example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        learnerId:
+          type: string
+          format: uuid
+          example: 9b2f4d1a-6c3e-4f7a-8d5b-2e1c0a9f8b7d
+        rejectionReason:
+          type: string
+          description: "Why the request was rejected or access revoked, when a reason\
+            \ was given."
+          example: Course is full
+        requestedAt:
+          type: string
+          format: date-time
+          example: 2027-01-01T10:00:00Z
+        reviewedAt:
+          type: string
+          format: date-time
+          example: 2027-01-02T09:30:00Z
+        reviewedBy:
+          type: string
+          format: uuid
+          description: Admin or instructor who reviewed the request.
+          example: 1b4e28ba-2fa1-11d2-883f-0016d3cca427
+        status:
+          $ref: "#/components/schemas/EnrollmentStatus"
+      required:
+      - courseId
+      - enrollmentId
+      - learnerId
+      - requestedAt
+      - status
+    EnrollmentReviewRequest:
+      type: object
+      description: Optional note sent with a rejection.
+      properties:
+        reason:
+          type: string
+          description: Shown to the learner.
+          example: Course is full
+          maxLength: 500
+          minLength: 0
+    EnrollmentStatus:
+      type: string
+      description: |-
+        * `PENDING`: requested, waiting for review
+        * `APPROVED`: the learner can view the course content and play its videos
+        * `REJECTED`: turned down; the learner may request again
+        * `REVOKED`: access was taken away; the learner may request again
+      enum:
+      - PENDING
+      - APPROVED
+      - REJECTED
+      - REVOKED
     FieldError:
       type: object
       description: One field that failed validation.
@@ -1190,6 +2400,87 @@ components:
       required:
       - field
       - message
+    GoogleSignInRequest:
+      type: object
+      description: Sign in (or sign up) with a Google ID token from Google Identity
+        Services.
+      properties:
+        idToken:
+          type: string
+          description: The `credential` returned by Google Identity Services.
+          example: eyJhbGciOiJSUzI1NiIs...
+          maxLength: 4096
+          minLength: 0
+        registerAsInstructor:
+          type: boolean
+          default: false
+          description: Ask to become an instructor (only applies if `instructorStatus`
+            is `NONE`).
+      required:
+      - idToken
+    InstructorApplicant:
+      type: object
+      description: A user and where they are in becoming an instructor.
+      properties:
+        email:
+          type: string
+          example: ada@example.com
+        fullName:
+          type: string
+          example: Ada Lovelace
+        instructorStatus:
+          $ref: "#/components/schemas/InstructorStatus"
+        registeredAt:
+          type: string
+          format: date-time
+          description: When the account was created (UTC).
+          example: 2026-12-29T10:15:30Z
+        rejectNote:
+          type: string
+          description: Reason given when rejected.
+          example: Please add a short bio first.
+        reviewedAt:
+          type: string
+          format: date-time
+          description: When the request was last reviewed (UTC).
+          example: 2026-12-30T09:00:00Z
+        reviewedBy:
+          type: string
+          format: uuid
+          description: Admin who last reviewed the request.
+          example: 0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0
+        userId:
+          type: string
+          format: uuid
+          example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+      required:
+      - email
+      - fullName
+      - instructorStatus
+      - userId
+    InstructorReviewRequest:
+      type: object
+      description: Optional reason when rejecting an instructor request.
+      properties:
+        reason:
+          type: string
+          description: Why the request was turned down; shown to the user.
+          example: Please add a short bio first.
+          maxLength: 500
+          minLength: 0
+    InstructorStatus:
+      type: string
+      description: |-
+        Where the user is in becoming an instructor:
+        * `NONE`: never asked
+        * `PENDING`: asked (at sign-up or later), waiting for an admin; the user does not have the `INSTRUCTOR` role yet
+        * `APPROVED`: holds the `INSTRUCTOR` role
+        * `REJECTED`: an admin said no; the user may ask again
+      enum:
+      - NONE
+      - PENDING
+      - APPROVED
+      - REJECTED
     LessonContent:
       type: object
       description: |-
@@ -1218,8 +2509,8 @@ components:
         hlsPlaybackUrl:
           type: string
           description: "HLS playlist URL, relative to the API host. VIDEO lessons\
-            \ that are `available` only. Requests to it must send the same `X-Instructor-Id`\
-            \ or `X-Learner-Id` header as this call."
+            \ that are `available` only. Requests to it must send the same bearer\
+            \ token as this call."
           example: /api/v1/lessons/1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0/hls/master.m3u8
         isPreview:
           type: boolean
@@ -1309,6 +2600,26 @@ components:
       - TEXT
       - YOUTUBE
       - QUIZ
+    LoginRequest:
+      type: object
+      description: Email/password sign-in.
+      properties:
+        email:
+          type: string
+          description: Email address (case-insensitive).
+          example: ada@example.com
+          maxLength: 320
+          minLength: 0
+        password:
+          type: string
+          format: password
+          description: Password.
+          example: correct-horse-battery
+          maxLength: 72
+          minLength: 0
+      required:
+      - email
+      - password
     PatchCategoryRequest:
       type: object
       description: "Partial update: only the fields sent are changed. A field that\
@@ -1486,6 +2797,39 @@ components:
       - questionId
       - questionText
       - questionType
+    RegisterRequest:
+      type: object
+      description: Email/password sign-up.
+      properties:
+        email:
+          type: string
+          format: email
+          description: Email address; stored trimmed and lower-cased.
+          example: ada@example.com
+          maxLength: 320
+          minLength: 0
+        fullName:
+          type: string
+          description: Display name.
+          example: Ada Lovelace
+          maxLength: 150
+          minLength: 0
+        password:
+          type: string
+          format: password
+          description: "Password, 8 to 72 characters."
+          example: correct-horse-battery
+          maxLength: 72
+          minLength: 8
+        registerAsInstructor:
+          type: boolean
+          default: false
+          description: Ask to become an instructor. The account starts with `instructorStatus`
+            `PENDING` and gets the `INSTRUCTOR` role once an admin approves.
+      required:
+      - email
+      - fullName
+      - password
     Section:
       type: object
       description: "A section of a course's curriculum, with its lessons."
@@ -1595,6 +2939,50 @@ components:
       - objectPath
       - requiredContentType
       - signedUrl
+    User:
+      type: object
+      description: The signed-in user.
+      properties:
+        avatarUrl:
+          type: string
+          description: "Profile picture URL (from Google), if any."
+          example: https://lh3.googleusercontent.com/a/photo
+        email:
+          type: string
+          description: Normalized email.
+          example: ada@example.com
+        emailVerified:
+          type: boolean
+          description: Whether the email is verified (always true for Google sign-in).
+          example: false
+        fullName:
+          type: string
+          description: Display name.
+          example: Ada Lovelace
+        instructorStatus:
+          $ref: "#/components/schemas/InstructorStatus"
+        roles:
+          type: array
+          description: Platform roles. Every user is a `LEARNER`; admins hold all
+            three.
+          items:
+            type: string
+            enum:
+            - LEARNER
+            - INSTRUCTOR
+            - ADMIN
+        userId:
+          type: string
+          format: uuid
+          description: User ID; the access token's `sub`.
+          example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+      required:
+      - email
+      - emailVerified
+      - fullName
+      - instructorStatus
+      - roles
+      - userId
     ValidationProblem:
       type: object
       description: "Problem Details for a request body that failed validation, with\
@@ -1812,3 +3200,9 @@ components:
       - contentType
       - fileName
       - sizeBytes
+  securitySchemes:
+    bearerAuth:
+      bearerFormat: JWT
+      description: "Access token from `register`, `login`, `signInWithGoogle` or `refreshSession`."
+      scheme: bearer
+      type: http

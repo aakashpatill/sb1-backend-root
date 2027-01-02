@@ -17,22 +17,17 @@ public final class OpenApiComponents {
     public static final String TAG_SECTIONS = "Sections";
     public static final String TAG_VIDEO_LESSONS = "Video Lessons";
     public static final String TAG_PLAYBACK = "Playback";
+    public static final String TAG_AUTH = "Auth";
+    public static final String TAG_USERS = "Users";
+    public static final String TAG_ADMIN = "Admin";
+    public static final String TAG_ENROLLMENTS = "Enrollments";
 
-    // X-Instructor-Id header. Declared inline on each operation: OpenAPI forbids the in/name/schema siblings
-    // springdoc would add next to a $ref to a parameter component.
-    public static final String INSTRUCTOR_ID_HEADER = "X-Instructor-Id";
-    public static final String INSTRUCTOR_ID_EXAMPLE = "00000000-0000-0000-0000-000000000001";
-    public static final String INSTRUCTOR_ID_DESCRIPTION = "ID of the instructor making the call. Temporary stand-in until "
-            + "authentication is added: when it is omitted, the default instructor `" + INSTRUCTOR_ID_EXAMPLE + "` is used.";
-
-    // X-Learner-Id header, the learner counterpart of X-Instructor-Id. Required where it is used.
-    public static final String LEARNER_ID_HEADER = "X-Learner-Id";
-    public static final String LEARNER_ID_EXAMPLE = "00000000-0000-0000-0000-000000000002";
-    public static final String LEARNER_ID_DESCRIPTION = "ID of the learner making the call. Temporary stand-in until "
-            + "authentication is added.";
+    // Security scheme: `Authorization: Bearer <accessToken>`, for @SecurityRequirement(name = BEARER_AUTH)
+    public static final String BEARER_AUTH = "bearerAuth";
 
     // Responses
     public static final String BAD_REQUEST = "BadRequest";
+    public static final String UNAUTHORIZED = "Unauthorized";
     public static final String VALIDATION_FAILED = "ValidationFailed";
     public static final String FORBIDDEN = "Forbidden";
     public static final String NOT_FOUND = "NotFound";
@@ -45,6 +40,7 @@ public final class OpenApiComponents {
     // Full references, for @ApiResponse(ref = ...)
     private static final String RESPONSES = "#/components/responses/";
     public static final String REF_BAD_REQUEST = RESPONSES + BAD_REQUEST;
+    public static final String REF_UNAUTHORIZED = RESPONSES + UNAUTHORIZED;
     public static final String REF_VALIDATION_FAILED = RESPONSES + VALIDATION_FAILED;
     public static final String REF_FORBIDDEN = RESPONSES + FORBIDDEN;
     public static final String REF_NOT_FOUND = RESPONSES + NOT_FOUND;

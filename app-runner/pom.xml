@@ -32,6 +32,16 @@
             <artifactId>catalog-module</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>io.skilled</groupId>
+            <artifactId>enrollment-module</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
 </dependencies>
 
     <build>

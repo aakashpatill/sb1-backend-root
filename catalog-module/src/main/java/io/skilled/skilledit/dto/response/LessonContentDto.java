@@ -34,7 +34,7 @@ public record LessonContentDto(
         boolean available,
 
         @Schema(description = "HLS playlist URL, relative to the API host. VIDEO lessons that are `available` only. "
-                + "Requests to it must send the same `X-Instructor-Id` or `X-Learner-Id` header as this call.",
+                + "Requests to it must send the same bearer token as this call.",
                 example = "/api/v1/lessons/1e2d3c4b-5a69-4788-97a6-b5c4d3e2f1a0/hls/master.m3u8")
         String hlsPlaybackUrl,
 
