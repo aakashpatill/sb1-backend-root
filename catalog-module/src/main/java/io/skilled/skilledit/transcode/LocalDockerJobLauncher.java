@@ -5,6 +5,8 @@ import io.skilled.skilledit.properties.TranscoderProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +24,8 @@ import java.util.concurrent.TimeUnit;
  * Runs skilledit-worker as a detached container on the local Docker daemon, then watches it until it exits.
  * The worker publishes no event when it fails with a system error (exit code != 0), so the watcher marks the
  * lesson FAILED with the exit code and the last log lines; otherwise the lesson would stay PROCESSING forever.
+ * On exit 0 the watcher also applies the event the worker logged as published, in case the Pub/Sub delivery
+ * is lost or dropped; applying it twice is harmless because READY is terminal.
  */
 @Slf4j
 @Component
@@ -31,17 +36,23 @@ public class LocalDockerJobLauncher implements TranscodeJobLauncher {
     static final String CONTAINER_LABEL = "skilledit.transcode=true";
     static final int LOG_TAIL_LINES = 40;
     private static final long CLEANUP_TIMEOUT_SECONDS = 30;
+    /** Prefix of the line the worker's PubSubEventPublisher logs once an event is published, followed by "): {json}". */
+    static final String PUBLISHED_EVENT_MARKER = "Published TranscodeEvent (";
+    static final String NO_EVENT_MESSAGE = "Transcode worker exited normally but published no status event";
 
     private final TranscoderProperties transcoderProperties;
     private final GcpStorageProperties gcpStorageProperties;
     private final LessonTranscodeStatusService statusService;
+    private final JsonMapper jsonMapper;
 
     public LocalDockerJobLauncher(TranscoderProperties transcoderProperties,
                                   GcpStorageProperties gcpStorageProperties,
-                                  LessonTranscodeStatusService statusService) {
+                                  LessonTranscodeStatusService statusService,
+                                  JsonMapper jsonMapper) {
         this.transcoderProperties = transcoderProperties;
         this.gcpStorageProperties = gcpStorageProperties;
         this.statusService = statusService;
+        this.jsonMapper = jsonMapper;
     }
 
     /** Result of one docker CLI call; exitCode is null if the call did not finish within its timeout. */
@@ -99,7 +110,10 @@ public class LocalDockerJobLauncher implements TranscodeJobLauncher {
         Thread.ofVirtual().name("transcode-watch").start(watcher);
     }
 
-    /** Blocks until the container exits, marks the lesson FAILED on a non-zero exit, then removes the container. */
+    /**
+     * Blocks until the container exits, then removes it. Non-zero exit: marks the lesson FAILED.
+     * Zero exit: applies the event the worker logged as published, or marks FAILED if it logged none.
+     */
     void watchContainer(String containerName, UUID lessonId) {
         try {
             // No timeout: the worker enforces its own ffmpeg/upload timeouts. This runs on a virtual thread.
@@ -112,6 +126,7 @@ public class LocalDockerJobLauncher implements TranscodeJobLauncher {
             }
             if (exitCode == 0) {
                 log.info("Transcode container {} for lesson {} exited normally", containerName, lessonId);
+                applyPublishedEvent(containerName, lessonId);
                 return;
             }
 
@@ -127,6 +142,56 @@ public class LocalDockerJobLauncher implements TranscodeJobLauncher {
         } finally {
             removeContainer(containerName);
         }
+    }
+
+    /** Safety net for a lost or dropped Pub/Sub event: re-applies what the worker says it published. */
+    private void applyPublishedEvent(String containerName, UUID lessonId) {
+        // Full log: the publish line comes just before shutdown, but a short job's log is small anyway
+        DockerResult logs = runDocker(List.of(docker(), "logs", containerName), CLEANUP_TIMEOUT_SECONDS);
+        if (!logs.succeeded()) {
+            log.warn("Could not read logs of transcode container {} for lesson {}: {}",
+                    containerName, lessonId, logs.output());
+            return;
+        }
+        Optional<TranscodeEventPayload> event = findPublishedEvent(logs.output());
+        if (event.isEmpty()) {
+            log.error("Transcode container {} for lesson {} exited normally but logged no published event",
+                    containerName, lessonId);
+            statusService.markFailed(lessonId, NO_EVENT_MESSAGE);
+            return;
+        }
+        if (!lessonId.equals(event.get().lessonId())) {
+            log.error("Transcode container {} published an event for lesson {}, expected {}; not applying it",
+                    containerName, event.get().lessonId(), lessonId);
+            return;
+        }
+        LessonTranscodeStatusService.Outcome outcome = statusService.applyTranscodeResult(event.get());
+        log.info("Applied {} event from transcode container {} logs for lesson {}: {}",
+                event.get().status(), containerName, lessonId, outcome);
+    }
+
+    /** The last READY or FAILED event the worker logged as published, if any. */
+    Optional<TranscodeEventPayload> findPublishedEvent(String logs) {
+        if (logs == null) {
+            return Optional.empty();
+        }
+        List<String> lines = logs.lines().filter(l -> l.contains(PUBLISHED_EVENT_MARKER)).toList();
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            String line = lines.get(i);
+            int json = line.indexOf("): {", line.indexOf(PUBLISHED_EVENT_MARKER));
+            if (json < 0) {
+                continue;
+            }
+            try {
+                TranscodeEventPayload event = jsonMapper.readValue(line.substring(json + 3).trim(), TranscodeEventPayload.class);
+                if (event != null && event.lessonId() != null && (event.isReady() || event.isFailed())) {
+                    return Optional.of(event);
+                }
+            } catch (JacksonException ex) {
+                log.warn("Unreadable published-event line in transcode logs: {}", ex.getOriginalMessage());
+            }
+        }
+        return Optional.empty();
     }
 
     private void removeContainer(String containerName) {
