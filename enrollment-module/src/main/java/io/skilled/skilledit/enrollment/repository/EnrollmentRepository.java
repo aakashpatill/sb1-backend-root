@@ -28,6 +28,10 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID>, J
         return (root, query, cb) -> cb.equal(root.get("courseId"), courseId);
     }
 
+    static Specification<Enrollment> forLearner(UUID learnerId) {
+        return (root, query, cb) -> cb.equal(root.get("learnerId"), learnerId);
+    }
+
     /** Enrollments in courses owned by {@code instructorId}. */
     static Specification<Enrollment> inCoursesOf(UUID instructorId) {
         return (root, query, cb) -> {

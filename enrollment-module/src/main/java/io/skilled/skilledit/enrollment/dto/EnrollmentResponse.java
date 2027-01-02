@@ -15,6 +15,9 @@ public record EnrollmentResponse(
         UUID learnerId,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
         UUID courseId,
+        @Schema(description = "The course's title.", example = "Intro to Spring Boot")
+        String courseTitle,
+
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         EnrollmentStatus status,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "2027-01-01T10:00:00Z")
@@ -23,11 +26,12 @@ public record EnrollmentResponse(
         UUID reviewedBy,
         @Schema(example = "2027-01-02T09:30:00Z")
         Instant reviewedAt,
-        @Schema(description = "Why the request was rejected, when a reason was given.", example = "Course is full")
+        @Schema(description = "Why the request was rejected or access revoked, when a reason was given.",
+                example = "Course is full")
         String rejectionReason
 ) {
-    public static EnrollmentResponse from(Enrollment e) {
-        return new EnrollmentResponse(e.getEnrollmentId(), e.getLearnerId(), e.getCourseId(), e.getStatus(),
+    public static EnrollmentResponse from(Enrollment e, String courseTitle) {
+        return new EnrollmentResponse(e.getEnrollmentId(), e.getLearnerId(), e.getCourseId(), courseTitle, e.getStatus(),
                 e.getRequestedAt(), e.getReviewedBy(), e.getReviewedAt(), e.getRejectionReason());
     }
 }

@@ -1,5 +1,6 @@
 package io.skilled.skilledit.identity.domain;
 
+import io.skilled.skilledit.identity.exception.InvalidAccountTransitionException;
 import io.skilled.skilledit.identity.exception.InvalidInstructorTransitionException;
 import io.skilled.skilledit.security.PlatformRole;
 import jakarta.persistence.CollectionTable;
@@ -186,6 +187,25 @@ public class UserAccount {
         roles.addAll(EnumSet.allOf(PlatformRole.class));
         instructorStatus = InstructorStatus.APPROVED;
         instructorRejectNote = null;
+    }
+
+    /** An admin blocks sign-in. Admins cannot be suspended. */
+    public void suspend() {
+        if (isAdmin()) {
+            throw new InvalidAccountTransitionException("User " + userId + " is an admin and cannot be suspended");
+        }
+        if (status == AccountStatus.SUSPENDED) {
+            throw new InvalidAccountTransitionException("User " + userId + " is already suspended");
+        }
+        status = AccountStatus.SUSPENDED;
+    }
+
+    /** An admin lets a suspended user sign in again. */
+    public void reactivate() {
+        if (status == AccountStatus.ACTIVE) {
+            throw new InvalidAccountTransitionException("User " + userId + " is already active");
+        }
+        status = AccountStatus.ACTIVE;
     }
 
     private void recordReview(UUID reviewerId, String note) {

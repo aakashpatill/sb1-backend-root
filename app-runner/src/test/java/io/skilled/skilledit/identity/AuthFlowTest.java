@@ -209,4 +209,71 @@ class AuthFlowTest extends IntegrationTestSupport {
         mockMvc.perform(json(post("/api/v1/auth/login"), Map.of("email", email, "password", PASSWORD)))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void suspendedUserCannotSignInOrRefreshUntilReactivated() throws Exception {
+        String email = uniqueEmail();
+        Session user = register(email, false);
+        Session admin = admin();
+
+        mockMvc.perform(auth(post("/api/v1/admin/users/" + user.userId() + "/suspend"), user.bearer()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(auth(post("/api/v1/admin/users/" + user.userId() + "/suspend"), admin.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUSPENDED"));
+        mockMvc.perform(auth(post("/api/v1/admin/users/" + user.userId() + "/suspend"), admin.bearer()))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(json(post("/api/v1/auth/login"), java.util.Map.of("email", email, "password", PASSWORD)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Account Suspended"));
+        // Every session was ended
+        assertThat(refresh(user).status()).isEqualTo(401);
+
+        mockMvc.perform(auth(post("/api/v1/admin/users/" + user.userId() + "/reactivate"), admin.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+        mockMvc.perform(json(post("/api/v1/auth/login"), java.util.Map.of("email", email, "password", PASSWORD)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void adminsAndYourselfCannotBeSuspended() throws Exception {
+        Session admin = admin();
+        mockMvc.perform(auth(post("/api/v1/admin/users/" + admin.userId() + "/suspend"), admin.bearer()))
+                .andExpect(status().isConflict());
+        Session other = register(uniqueEmail(), false);
+        mockMvc.perform(auth(post("/api/v1/admin/users/" + other.userId() + "/make-admin"), admin.bearer()))
+                .andExpect(status().isOk());
+        mockMvc.perform(auth(post("/api/v1/admin/users/" + other.userId() + "/suspend"), admin.bearer()))
+                .andExpect(status().isConflict());
+        mockMvc.perform(auth(post("/api/v1/admin/users/" + UUID.randomUUID() + "/suspend"), admin.bearer()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void adminSearchesAndLooksUpUsers() throws Exception {
+        String email = uniqueEmail();
+        Session user = register(email, true);
+        Session admin = admin();
+
+        mockMvc.perform(auth(get("/api/v1/admin/users").param("q", email.substring(0, 20).toUpperCase()), admin.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].email").value(email))
+                .andExpect(jsonPath("$.content[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.content[0].instructorStatus").value("PENDING"));
+        mockMvc.perform(auth(get("/api/v1/admin/users").param("role", "ADMIN").param("size", "100"), admin.bearer()))
+                .andExpect(jsonPath("$.content[*].email", hasItem(ADMIN_EMAIL)));
+        mockMvc.perform(auth(get("/api/v1/admin/users").param("q", "%"), admin.bearer()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(auth(get("/api/v1/admin/users/lookup")
+                        .param("ids", user.userId() + "," + UUID.randomUUID()), admin.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].fullName").value("Test User"));
+        mockMvc.perform(auth(get("/api/v1/admin/users"), user.bearer()))
+                .andExpect(status().isForbidden());
+    }
 }

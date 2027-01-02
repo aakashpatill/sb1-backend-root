@@ -130,7 +130,20 @@ public class CourseServiceImpl implements CourseService {
     @Override
     @Transactional
     public CourseResponseDto unpublishCourse(UUID courseId, UUID instructorId) {
-        Course course = findOwnedCourse(courseId, instructorId);
+        return unpublish(findOwnedCourse(courseId, instructorId));
+    }
+
+    @Override
+    @Transactional
+    public CourseResponseDto adminUnpublishCourse(UUID courseId, UUID adminId) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new CourseNotFoundException(courseId));
+        log.warn("Admin {} is unpublishing course {}", adminId, courseId);
+        return unpublish(course);
+    }
+
+    private CourseResponseDto unpublish(Course course) {
+        UUID courseId = course.getCourseId();
         rejectIfArchived(course, "unpublished");
         if (course.getStatus() == CourseStatus.DRAFT) {
             return courseMapper.toDto(course);

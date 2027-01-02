@@ -47,8 +47,9 @@ public class EnrollmentController implements EnrollmentApi {
     public ResponseEntity<List<EnrollmentResponse>> listEnrollments(
             @RequestParam(required = false) EnrollmentStatus status,
             @RequestParam(required = false) UUID courseId,
+            @RequestParam(required = false) UUID learnerId,
             @CurrentUser AuthenticatedUser user) {
-        return ResponseEntity.ok(enrollmentService.list(user, status, courseId));
+        return ResponseEntity.ok(enrollmentService.list(user, status, courseId, learnerId));
     }
 
     @Override
@@ -65,5 +66,14 @@ public class EnrollmentController implements EnrollmentApi {
             @Valid @RequestBody(required = false) EnrollmentReviewRequest request,
             @CurrentUser AuthenticatedUser user) {
         return ResponseEntity.ok(enrollmentService.reject(enrollmentId, user, request == null ? null : request.reason()));
+    }
+
+    @Override
+    @PostMapping("/enrollments/{enrollmentId}/revoke")
+    public ResponseEntity<EnrollmentResponse> revokeEnrollment(
+            @PathVariable UUID enrollmentId,
+            @Valid @RequestBody(required = false) EnrollmentReviewRequest request,
+            @CurrentUser AuthenticatedUser user) {
+        return ResponseEntity.ok(enrollmentService.revoke(enrollmentId, user, request == null ? null : request.reason()));
     }
 }

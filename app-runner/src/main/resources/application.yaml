@@ -81,7 +81,7 @@ skilledit:
       client-ids: ${GOOGLE_CLIENT_IDS:}
     bootstrap:
       # This user becomes an admin (LEARNER + INSTRUCTOR + ADMIN) on startup or when they sign up
-      admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
+      admin-email: ${BOOTSTRAP_ADMIN_EMAIL:sai@gmail.com}
     cors:
       # Comma-separated origins of the web app
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}

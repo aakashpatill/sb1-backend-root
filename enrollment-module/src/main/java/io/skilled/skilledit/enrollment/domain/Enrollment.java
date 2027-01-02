@@ -79,6 +79,11 @@ public class Enrollment {
         review(EnrollmentStatus.REJECTED, reviewerId, reason);
     }
 
+    /** Takes an approved learner's access away; they may ask again. */
+    public void revoke(UUID reviewerId, String reason) {
+        review(EnrollmentStatus.REVOKED, reviewerId, reason);
+    }
+
     private void review(EnrollmentStatus newStatus, UUID reviewerId, String reason) {
         status = newStatus;
         reviewedBy = reviewerId;

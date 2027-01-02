@@ -9,6 +9,7 @@ import io.skilled.skilledit.enrollment.dto.EnrollmentResponse;
 import io.skilled.skilledit.enrollment.exception.EnrollmentConflictException;
 import io.skilled.skilledit.enrollment.exception.EnrollmentNotFoundException;
 import io.skilled.skilledit.enrollment.repository.EnrollmentRepository;
+import io.skilled.skilledit.enrollment.exception.EnrollmentAccessDeniedException;
 import io.skilled.skilledit.exception.CourseAccessDeniedException;
 import io.skilled.skilledit.exception.CourseNotFoundException;
 import io.skilled.skilledit.internal.CourseStatus;
@@ -23,9 +24,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 import static io.skilled.skilledit.enrollment.repository.EnrollmentRepository.forCourse;
+import static io.skilled.skilledit.enrollment.repository.EnrollmentRepository.forLearner;
 import static io.skilled.skilledit.enrollment.repository.EnrollmentRepository.hasStatus;
 import static io.skilled.skilledit.enrollment.repository.EnrollmentRepository.inCoursesOf;
 
@@ -63,7 +68,7 @@ public class EnrollmentService {
                 })
                 .orElseGet(() -> Enrollment.request(learner.userId(), courseId));
         try {
-            return EnrollmentResponse.from(enrollmentRepository.saveAndFlush(enrollment));
+            return EnrollmentResponse.from(enrollmentRepository.saveAndFlush(enrollment), course.getTitle());
         } catch (DataIntegrityViolationException e) {
             // Two parallel first requests: the unique (learner_id, course_id) constraint lets only one through
             throw new EnrollmentConflictException("Your enrollment request is already waiting for review");
@@ -72,15 +77,13 @@ public class EnrollmentService {
 
     @Transactional(readOnly = true)
     public List<EnrollmentResponse> mine(UUID learnerId) {
-        return enrollmentRepository.findAllByLearnerIdOrderByRequestedAtDesc(learnerId).stream()
-                .map(EnrollmentResponse::from)
-                .toList();
+        return withCourseTitles(enrollmentRepository.findAllByLearnerIdOrderByRequestedAtDesc(learnerId));
     }
 
     /** The review queue: every course for admins, own courses for instructors when they may review. */
     @Transactional(readOnly = true)
     public List<EnrollmentResponse> list(AuthenticatedUser reviewer, @Nullable EnrollmentStatus status,
-                                         @Nullable UUID courseId) {
+                                         @Nullable UUID courseId, @Nullable UUID learnerId) {
         Specification<Enrollment> spec = switch (approvalPolicy.scopeForListing(reviewer)) {
             case ReviewScope.AllCourses ignored -> Specification.unrestricted();
             case ReviewScope.CoursesOf scope -> inCoursesOf(scope.instructorId());
@@ -91,24 +94,55 @@ public class EnrollmentService {
         if (courseId != null) {
             spec = spec.and(forCourse(courseId));
         }
-        return enrollmentRepository.findAll(spec, OLDEST_FIRST).stream().map(EnrollmentResponse::from).toList();
+        if (learnerId != null) {
+            spec = spec.and(forLearner(learnerId));
+        }
+        return withCourseTitles(enrollmentRepository.findAll(spec, OLDEST_FIRST));
     }
 
     @Transactional
     public EnrollmentResponse approve(UUID enrollmentId, AuthenticatedUser reviewer) {
-        Enrollment enrollment = loadPendingForReview(enrollmentId, reviewer);
-        enrollment.approve(reviewer.userId());
-        return EnrollmentResponse.from(enrollment);
+        Reviewed reviewed = loadForReview(enrollmentId, reviewer, EnrollmentStatus.PENDING);
+        reviewed.enrollment().approve(reviewer.userId());
+        return reviewed.response();
     }
 
     @Transactional
     public EnrollmentResponse reject(UUID enrollmentId, AuthenticatedUser reviewer, @Nullable String reason) {
-        Enrollment enrollment = loadPendingForReview(enrollmentId, reviewer);
-        enrollment.reject(reviewer.userId(), reason == null || reason.isBlank() ? null : reason.trim());
-        return EnrollmentResponse.from(enrollment);
+        Reviewed reviewed = loadForReview(enrollmentId, reviewer, EnrollmentStatus.PENDING);
+        reviewed.enrollment().reject(reviewer.userId(), trimToNull(reason));
+        return reviewed.response();
     }
 
-    private Enrollment loadPendingForReview(UUID enrollmentId, AuthenticatedUser reviewer) {
+    /** Admins only: takes an {@code APPROVED} learner's access away. The learner may ask again. */
+    @Transactional
+    public EnrollmentResponse revoke(UUID enrollmentId, AuthenticatedUser admin, @Nullable String reason) {
+        if (!admin.isAdmin()) {
+            throw new EnrollmentAccessDeniedException("Only admins can revoke enrollments");
+        }
+        Reviewed reviewed = loadForReview(enrollmentId, admin, EnrollmentStatus.APPROVED);
+        reviewed.enrollment().revoke(admin.userId(), trimToNull(reason));
+        return reviewed.response();
+    }
+
+    private record Reviewed(Enrollment enrollment, Course course) {
+        EnrollmentResponse response() {
+            return EnrollmentResponse.from(enrollment, course.getTitle());
+        }
+    }
+
+    private List<EnrollmentResponse> withCourseTitles(List<Enrollment> enrollments) {
+        Set<UUID> courseIds = enrollments.stream().map(Enrollment::getCourseId).collect(Collectors.toSet());
+        Map<UUID, String> titles = courseRepository.findAllById(courseIds).stream()
+                .collect(Collectors.toMap(Course::getCourseId, Course::getTitle));
+        return enrollments.stream().map(e -> EnrollmentResponse.from(e, titles.get(e.getCourseId()))).toList();
+    }
+
+    private static String trimToNull(@Nullable String reason) {
+        return reason == null || reason.isBlank() ? null : reason.trim();
+    }
+
+    private Reviewed loadForReview(UUID enrollmentId, AuthenticatedUser reviewer, EnrollmentStatus required) {
         Enrollment enrollment = enrollmentRepository.findById(enrollmentId)
                 .orElseThrow(() -> new EnrollmentNotFoundException(enrollmentId));
         Course course = courseRepository.findById(enrollment.getCourseId())
@@ -119,10 +153,10 @@ public class EnrollmentService {
             // Don't confirm to outsiders that the enrollment exists
             throw new EnrollmentNotFoundException(enrollmentId);
         }
-        if (enrollment.getStatus() != EnrollmentStatus.PENDING) {
+        if (enrollment.getStatus() != required) {
             throw new EnrollmentConflictException(
-                    "Only a PENDING enrollment can be reviewed; this one is " + enrollment.getStatus());
+                    "Only a " + required + " enrollment can be changed this way; this one is " + enrollment.getStatus());
         }
-        return enrollment;
+        return new Reviewed(enrollment, course);
     }
 }

@@ -58,6 +58,8 @@ public interface EnrollmentApi {
     ResponseEntity<List<EnrollmentResponse>> listEnrollments(
             @Parameter(description = "Only enrollments in this status.", example = "PENDING") EnrollmentStatus status,
             @Parameter(description = "Only enrollments in this course.", example = COURSE_ID_EXAMPLE) UUID courseId,
+            @Parameter(description = "Only enrollments of this learner.", example = "9b2f4d1a-6c3e-4f7a-8d5b-2e1c0a9f8b7d")
+            UUID learnerId,
             @Parameter(hidden = true) AuthenticatedUser user);
 
     @Operation(operationId = "approveEnrollment", summary = "Approve an enrollment",
@@ -84,6 +86,21 @@ public interface EnrollmentApi {
     @ApiResponse(responseCode = "409", ref = REF_CONFLICT)
     ResponseEntity<EnrollmentResponse> rejectEnrollment(
             @Parameter(description = "Enrollment ID.", example = ENROLLMENT_ID_EXAMPLE) UUID enrollmentId,
+            EnrollmentReviewRequest request,
+            @Parameter(hidden = true) AuthenticatedUser user);
+
+    @Operation(operationId = "revokeEnrollment", summary = "Revoke an enrollment",
+            description = """
+                    Admins only. Moves an `APPROVED` enrollment to `REVOKED`: the learner can no longer open the
+                    course content or play its videos. The learner may ask again.""")
+    @ApiResponse(responseCode = "200", description = "The revoked enrollment.")
+    @ApiResponse(responseCode = "400", ref = REF_VALIDATION_FAILED)
+    @ApiResponse(responseCode = "403", ref = REF_FORBIDDEN)
+    @ApiResponse(responseCode = "404", ref = REF_NOT_FOUND)
+    @ApiResponse(responseCode = "409", ref = REF_CONFLICT)
+    ResponseEntity<EnrollmentResponse> revokeEnrollment(
+            @Parameter(description = "Enrollment ID.", example = ENROLLMENT_ID_EXAMPLE) UUID enrollmentId,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Optional reason.")
             EnrollmentReviewRequest request,
             @Parameter(hidden = true) AuthenticatedUser user);
 }

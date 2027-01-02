@@ -57,6 +57,7 @@ public class SecurityConfig {
                         // Preview lessons play anonymously; CourseAccessPolicy decides per lesson
                         .requestMatchers(HttpMethod.GET, "/api/v1/lessons/*/hls/**").permitAll()
                         // Enrollment review (EnrollmentApprovalPolicy narrows it further)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/enrollments/*/revoke").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/enrollments").hasAnyRole("ADMIN", "INSTRUCTOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/enrollments/*/approve", "/api/v1/enrollments/*/reject")
                         .hasAnyRole("ADMIN", "INSTRUCTOR")

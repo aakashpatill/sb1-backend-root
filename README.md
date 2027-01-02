@@ -260,6 +260,11 @@ All endpoints are under `/api/v1`. See [`docs/openapi.yaml`](docs/openapi.yaml) 
 | GET | `/admin/instructors?status=` | admin | Instructor applications (`PENDING` by default) |
 | POST | `/admin/instructors/{userId}/approve` / `reject` | admin | Review an application |
 | POST | `/admin/users/{userId}/make-admin` | admin | Grant the admin role |
+| GET | `/admin/users?q=&role=&status=&instructorStatus=&page=&size=` | admin | Search users (paged, newest first) |
+| GET | `/admin/users/lookup?ids=` | admin | Up to 100 users by ID (names for the enrollment queue) |
+| POST | `/admin/users/{userId}/suspend` / `reactivate` | admin | Block or restore sign-in; suspending ends every session (admins and yourself cannot be suspended) |
+| GET | `/admin/courses?q=&status=&instructorId=&page=&size=` | admin | All courses in any status (paged) |
+| POST | `/admin/courses/{courseId}/unpublish` | admin | Take any course down (`PUBLISHED` -> `DRAFT`) |
 | GET | `/category`, `/category/{id}` | public | List or get categories |
 | POST / PATCH / DELETE | `/category`, `/category/{id}` | admin | Create, update or delete a category |
 | POST | `/courses` | instructor | Create a course |
@@ -274,8 +279,9 @@ All endpoints are under `/api/v1`. See [`docs/openapi.yaml`](docs/openapi.yaml) 
 | GET | `/lessons/{lessonId}/hls/{path}` | see [HLS playback](#hls-playback) | HLS playlist proxy |
 | POST | `/courses/{courseId}/enrollments` | signed in | Ask to join a published course |
 | GET | `/enrollments/me` | signed in | The caller's enrollments |
-| GET | `/enrollments?status=&courseId=` | admin (or owner, when allowed) | The review queue |
+| GET | `/enrollments?status=&courseId=&learnerId=` | admin (or owner, when allowed) | The review queue (with course titles) |
 | POST | `/enrollments/{id}/approve` / `reject` | admin (or owner, when allowed) | Review a request |
+| POST | `/enrollments/{id}/revoke` | admin | Take an approved learner's access away |
 
 The sections below go deeper into authentication, the API docs, course content access and HLS playback.
 

@@ -22,4 +22,7 @@ public interface CourseService {
 
     /** PUBLISHED -> DRAFT. Already DRAFT is a no-op. */
     CourseResponseDto unpublishCourse(UUID courseId, UUID instructorId);
+
+    /** Admin takedown: PUBLISHED -> DRAFT whoever owns the course. Same status rules as {@link #unpublishCourse}. */
+    CourseResponseDto adminUnpublishCourse(UUID courseId, UUID adminId);
 }

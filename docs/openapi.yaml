@@ -50,6 +50,110 @@ tags:
     \ instructor, when allowed)."
   name: Enrollments
 paths:
+  /api/v1/admin/courses:
+    get:
+      description: "Admins only. Courses in any status, newest first. `q` matches\
+        \ the title (case ignored). `size` is capped at 100."
+      operationId: searchCourses
+      parameters:
+      - description: Text in the title.
+        example: spring
+        in: query
+        name: q
+        required: false
+        schema:
+          type: string
+      - description: Only courses in this status.
+        example: PUBLISHED
+        in: query
+        name: status
+        required: false
+        schema:
+          $ref: "#/components/schemas/CourseStatus"
+      - description: Only courses of this instructor.
+        in: query
+        name: instructorId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - description: Zero-based page.
+        example: 0
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - description: Page size (1-100).
+        example: 20
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCoursePage"
+          description: One page of courses.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: List all courses
+      tags:
+      - Admin
+  /api/v1/admin/courses/{courseId}/unpublish:
+    post:
+      description: Admins only. `PUBLISHED` -> `DRAFT` whoever owns the course; already
+        `DRAFT` is a no-op. Learners lose access until the instructor publishes it
+        again.
+      operationId: adminUnpublishCourse
+      parameters:
+      - description: Course ID.
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        in: path
+        name: courseId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+          description: The updated course.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Take a course down
+      tags:
+      - Admin
   /api/v1/admin/instructors:
     get:
       description: "Admins only. Lists users with the given `instructorStatus` (default\
@@ -169,6 +273,122 @@ paths:
       summary: Reject an instructor
       tags:
       - Admin
+  /api/v1/admin/users:
+    get:
+      description: Admins only. Newest accounts first. `q` matches email or name (case
+        ignored); the other filters are exact. `size` is capped at 100.
+      operationId: searchUsers
+      parameters:
+      - description: Text in the email or name.
+        example: ada
+        in: query
+        name: q
+        required: false
+        schema:
+          type: string
+      - description: Only users holding this role.
+        example: INSTRUCTOR
+        in: query
+        name: role
+        required: false
+        schema:
+          type: string
+          enum:
+          - LEARNER
+          - INSTRUCTOR
+          - ADMIN
+      - description: Only users with this account status.
+        example: ACTIVE
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+      - description: Only users with this instructor status.
+        example: PENDING
+        in: query
+        name: instructorStatus
+        required: false
+        schema:
+          $ref: "#/components/schemas/InstructorStatus"
+      - description: Zero-based page.
+        example: 0
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - description: Page size (1-100).
+        example: 20
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserPage"
+          description: One page of users.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Search users
+      tags:
+      - Admin
+  /api/v1/admin/users/lookup:
+    get:
+      description: Admins only. At most 100 IDs; unknown IDs are left out. Used to
+        show names next to IDs (for example in the enrollment queue).
+      operationId: lookupUsers
+      parameters:
+      - description: "User IDs, comma-separated."
+        in: query
+        name: ids
+        required: true
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminUser"
+          description: The users found.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Get users by ID
+      tags:
+      - Admin
   /api/v1/admin/users/{userId}/make-admin:
     post:
       description: "Admins only. Grants `LEARNER`, `INSTRUCTOR` and `ADMIN` and approves\
@@ -203,6 +423,82 @@ paths:
       security:
       - bearerAuth: []
       summary: Make a user an admin
+      tags:
+      - Admin
+  /api/v1/admin/users/{userId}/reactivate:
+    post:
+      description: Admins only. A suspended user may sign in again.
+      operationId: reactivateUser
+      parameters:
+      - description: User ID.
+        example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+        in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+          description: The updated user.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Reactivate a user
+      tags:
+      - Admin
+  /api/v1/admin/users/{userId}/suspend:
+    post:
+      description: "Admins only. The user can no longer sign in or refresh, and every\
+        \ session is ended. An access token already issued keeps working until it\
+        \ expires (15 minutes by default). Admins, and you yourself, cannot be suspended."
+      operationId: suspendUser
+      parameters:
+      - description: User ID.
+        example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+        in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+          description: The updated user.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Suspend a user
       tags:
       - Admin
   /api/v1/auth/google:
@@ -1018,6 +1314,14 @@ paths:
         schema:
           type: string
           format: uuid
+      - description: Only enrollments of this learner.
+        example: 9b2f4d1a-6c3e-4f7a-8d5b-2e1c0a9f8b7d
+        in: query
+        name: learnerId
+        required: false
+        schema:
+          type: string
+          format: uuid
       responses:
         "200":
           content:
@@ -1143,6 +1447,51 @@ paths:
       security:
       - bearerAuth: []
       summary: Reject an enrollment
+      tags:
+      - Enrollments
+  /api/v1/enrollments/{enrollmentId}/revoke:
+    post:
+      description: |-
+        Admins only. Moves an `APPROVED` enrollment to `REVOKED`: the learner can no longer open the
+        course content or play its videos. The learner may ask again.
+      operationId: revokeEnrollment
+      parameters:
+      - description: Enrollment ID.
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        in: path
+        name: enrollmentId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentReviewRequest"
+        description: Optional reason.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrollment"
+          description: The revoked enrollment.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+      security:
+      - bearerAuth: []
+      summary: Revoke an enrollment
       tags:
       - Enrollments
   /api/v1/lessons/{lessonId}/hls/{path}:
@@ -1483,6 +1832,161 @@ components:
       description: "The request is invalid. When body fields fail validation, `errors`\
         \ lists each one."
   schemas:
+    AdminCourse:
+      type: object
+      description: A course as admins see it in the course list.
+      properties:
+        categoryName:
+          type: string
+          example: Web Development
+        courseId:
+          type: string
+          format: uuid
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        createdAt:
+          type: string
+          format: date-time
+          example: 2026-12-29T10:15:30Z
+        instructorId:
+          type: string
+          format: uuid
+          description: Owning instructor.
+          example: 00000000-0000-0000-0000-000000000001
+        publishedAt:
+          type: string
+          format: date-time
+          example: 2026-12-30T08:00:00Z
+        slug:
+          type: string
+          example: spring-boot-from-zero-to-production
+        status:
+          $ref: "#/components/schemas/CourseStatus"
+        title:
+          type: string
+          example: Spring Boot from Zero to Production
+        totalSections:
+          type: integer
+          format: int32
+          example: 4
+      required:
+      - courseId
+      - instructorId
+      - slug
+      - status
+      - title
+    AdminCoursePage:
+      type: object
+      description: One page of courses.
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCourse"
+        page:
+          type: integer
+          format: int32
+          description: Zero-based page number.
+          example: 0
+        size:
+          type: integer
+          format: int32
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          example: 42
+        totalPages:
+          type: integer
+          format: int32
+          example: 3
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+    AdminUser:
+      type: object
+      description: A user as admins see them.
+      properties:
+        avatarUrl:
+          type: string
+          example: https://lh3.googleusercontent.com/a/photo
+        createdAt:
+          type: string
+          format: date-time
+          description: When the account was created (UTC).
+          example: 2026-12-29T10:15:30Z
+        email:
+          type: string
+          example: ada@example.com
+        emailVerified:
+          type: boolean
+          example: true
+        fullName:
+          type: string
+          example: Ada Lovelace
+        instructorStatus:
+          $ref: "#/components/schemas/InstructorStatus"
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+            - LEARNER
+            - INSTRUCTOR
+            - ADMIN
+        status:
+          type: string
+          description: '`ACTIVE` or `SUSPENDED`.'
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          example: ACTIVE
+        userId:
+          type: string
+          format: uuid
+          example: 5f0c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6
+      required:
+      - createdAt
+      - email
+      - emailVerified
+      - fullName
+      - instructorStatus
+      - roles
+      - status
+      - userId
+    AdminUserPage:
+      type: object
+      description: One page of users.
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUser"
+        page:
+          type: integer
+          format: int32
+          description: Zero-based page number.
+          example: 0
+        size:
+          type: integer
+          format: int32
+          example: 20
+        totalElements:
+          type: integer
+          format: int64
+          example: 42
+        totalPages:
+          type: integer
+          format: int32
+          example: 3
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
     AuthResponse:
       type: object
       description: |-
@@ -1821,6 +2325,10 @@ components:
           type: string
           format: uuid
           example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        courseTitle:
+          type: string
+          description: The course's title.
+          example: Intro to Spring Boot
         enrollmentId:
           type: string
           format: uuid
@@ -1831,7 +2339,8 @@ components:
           example: 9b2f4d1a-6c3e-4f7a-8d5b-2e1c0a9f8b7d
         rejectionReason:
           type: string
-          description: "Why the request was rejected, when a reason was given."
+          description: "Why the request was rejected or access revoked, when a reason\
+            \ was given."
           example: Course is full
         requestedAt:
           type: string

@@ -1,5 +1,6 @@
 package io.skilled.skilledit.identity.domain;
 
+import io.skilled.skilledit.identity.exception.InvalidAccountTransitionException;
 import io.skilled.skilledit.identity.exception.InvalidInstructorTransitionException;
 import io.skilled.skilledit.security.PlatformRole;
 import org.junit.jupiter.api.Test;
@@ -97,5 +98,27 @@ class UserAccountTest {
 
         assertThat(user.getPasswordHash()).isEqualTo("hash");
         assertThat(user.getGoogleSub()).isEqualTo("google-sub");
+    }
+
+    @Test
+    void suspendAndReactivate() {
+        UserAccount user = UserAccount.local("a@b.io", "hash", "A");
+
+        user.suspend();
+        assertThat(user.isSuspended()).isTrue();
+        assertThatThrownBy(user::suspend).isInstanceOf(InvalidAccountTransitionException.class);
+
+        user.reactivate();
+        assertThat(user.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThatThrownBy(user::reactivate).isInstanceOf(InvalidAccountTransitionException.class);
+    }
+
+    @Test
+    void adminsCannotBeSuspended() {
+        UserAccount user = UserAccount.local("a@b.io", "hash", "A");
+        user.grantAdmin();
+
+        assertThatThrownBy(user::suspend).isInstanceOf(InvalidAccountTransitionException.class);
+        assertThat(user.isSuspended()).isFalse();
     }
 }

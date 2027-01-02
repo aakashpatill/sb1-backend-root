@@ -161,4 +161,68 @@ class EnrollmentFlowTest extends IntegrationTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].learnerId", not(hasItem(learnerId.toString()))));
     }
+
+    @Test
+    void adminRevokesAccessAndTheLearnerMayAskAgain() throws Exception {
+        UUID enrollmentId = requestEnrollment(learner);
+        // Only APPROVED can be revoked
+        mockMvc.perform(auth(post("/api/v1/enrollments/" + enrollmentId + "/revoke"), admin))
+                .andExpect(status().isConflict());
+        mockMvc.perform(auth(post("/api/v1/enrollments/" + enrollmentId + "/approve"), admin))
+                .andExpect(status().isOk());
+        // Instructors and learners are stopped by the URL rules
+        mockMvc.perform(auth(post("/api/v1/enrollments/" + enrollmentId + "/revoke"), instructor))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(auth(post("/api/v1/enrollments/" + enrollmentId + "/revoke"), learner))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(json(post("/api/v1/enrollments/" + enrollmentId + "/revoke"),
+                        Map.of("reason", "Abuse")), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REVOKED"))
+                .andExpect(jsonPath("$.rejectionReason").value("Abuse"));
+        mockMvc.perform(auth(get("/api/v1/courses/" + courseId + "/content"), learner))
+                .andExpect(status().isForbidden());
+
+        UUID again = requestEnrollment(learner);
+        org.assertj.core.api.Assertions.assertThat(again).isEqualTo(enrollmentId);
+    }
+
+    @Test
+    void listingCarriesCourseTitlesAndFiltersByLearner() throws Exception {
+        UUID enrollmentId = requestEnrollment(learner);
+        requestEnrollment(bearer(UUID.randomUUID(), LEARNER));
+        String title = courseRepository.findById(courseId).orElseThrow().getTitle();
+
+        mockMvc.perform(auth(get("/api/v1/enrollments").param("learnerId", learnerId.toString()), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].enrollmentId").value(enrollmentId.toString()))
+                .andExpect(jsonPath("$[0].courseTitle").value(title));
+        mockMvc.perform(auth(get("/api/v1/enrollments/me"), learner))
+                .andExpect(jsonPath("$[0].courseTitle").value(title));
+    }
+
+    @Test
+    void adminTakesACourseDown() throws Exception {
+        UUID enrollmentId = requestEnrollment(learner);
+        mockMvc.perform(auth(post("/api/v1/enrollments/" + enrollmentId + "/approve"), admin))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(auth(get("/api/v1/admin/courses").param("status", "PUBLISHED").param("size", "100"), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].courseId", hasItem(courseId.toString())));
+        mockMvc.perform(auth(post("/api/v1/admin/courses/" + courseId + "/unpublish"), instructor))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(auth(post("/api/v1/admin/courses/" + courseId + "/unpublish"), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"));
+        mockMvc.perform(get("/api/v1/courses/" + courseId))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(auth(get("/api/v1/courses/" + courseId + "/content"), learner))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(auth(post("/api/v1/admin/courses/" + UUID.randomUUID() + "/unpublish"), admin))
+                .andExpect(status().isNotFound());
+    }
 }
