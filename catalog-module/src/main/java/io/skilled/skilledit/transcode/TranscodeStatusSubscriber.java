@@ -99,6 +99,8 @@ public class TranscodeStatusSubscriber implements SmartLifecycle {
 
     void handle(PubsubMessage message, AckReplyConsumer consumer) {
         String messageId = message.getMessageId();
+        log.info("Received transcode event {} (attributes {}): {}",
+                messageId, message.getAttributesMap(), message.getData().toStringUtf8());
 
         TranscodeEventPayload event;
         try {
